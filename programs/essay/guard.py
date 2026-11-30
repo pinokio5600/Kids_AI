@@ -10,11 +10,14 @@
       ("And you can see every day!" 통째 삭제, 문장 끝 잘라 먹기)
   - added_words(절): 원문 문장에 없던 접속사(if, because, when ...)와 함께 3단어 이상 새 절을 붙임
       ("...not understand the homework" -> "... if they are tired")
-  - name: 원문의 한글 단어(반 이름 등)를 지우거나 바꿈 ("in 티카 AT" -> "in Class AT")
+  - korean: 원문의 한글 문장(괄호 속 한글 번역 등, 한글 어절 3개 이상)을 지우거나 바꿈.
+      2026-11-30 사용자 결정: 한글은 아이가 쓴 그대로 둔다.
+      (2026-11-30 배치: 한글 번역을 지우고 그 뜻을 영어 문장에 옮기다 주장이 뒤집힌 글이 있었다)
   - name: 문장 중간의 대문자 단어 중 흔한 단어(common_words.txt)가 아닌 것을 철자가 많이 다른 말로 바꾸거나 지움
       ("Gunham-do" -> "Dokdo", 사람 이름을 다른 이름으로, 이름 삭제). 철자 고치기(Japen -> Japan, GSP -> GPS)는 통과.
       문장째 되돌리는 이유: 모델이 "지우기 + 넣기" 두 덩어리로 바꾼 경우 하나만 되돌리면 글이 중복된다.
 수정 하나만 되돌리는 것 (같은 문장의 다른 교정은 살린다):
+  - korean_word: 한글 단어를 영어로 바꾸거나 지움 ("in 티카 AT" -> "in Class AT", "호날두" -> "Ronaldo")
   - quote: 따로 떨어진 따옴표만 바꾸거나 넣고 뺌 ("..." -> '...', 닫는 따옴표 지움, 문장 앞에 ' 하나 끼워 넣기).
       소유격 아포스트로피(students')와 축약형(it's)은 따옴표로 보지 않는다.
 2026-11-24 300편 비교 검토에서 실제로 나온 실수들이 기준이다.
@@ -27,7 +30,6 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from programs.essay.align import opcodes as align_opcodes
-from programs.essay.rubric import LEVEL_GRADE
 
 NEGATIONS = {"not", "no", "never", "cannot", "nor", "none", "nobody", "nothing", "neither", "nowhere", "without",
              # 아이들이 아포스트로피 없이 쓴 축약형 ("dont" -> "don't" 교정을 부정어 추가로 오판하지 않게)
@@ -45,7 +47,7 @@ _SENT_END = {".", "!", "?"}
 class RevertedEdit(BaseModel):
     original: str   # 원문 문장
     corrected: str  # 모델이 고치려던 문장 (적용 안 됨)
-    reason: str     # negation, added_words, deleted_words, quote, name (여러 개면 쉼표로)
+    reason: str     # negation, added_words, deleted_words, quote, name, korean, korean_word (여러 개면 쉼표로)
 
 
 def _tokens(text: str) -> list[tuple[str, int]]:
@@ -63,7 +65,9 @@ def _sentence_ids(toks: list[tuple[str, int]], text: str) -> list[int]:
         if k > 0:
             prev_t, prev_pos = toks[k - 1]
             gap = text[prev_pos + len(prev_t):pos]
-            if prev_t in _SENT_END and t not in _SENT_END or "\n" in gap:
+            # 닫는 괄호는 앞 문장에 붙인다 ("[한글 번역.]"의 "]"가 다음 문장으로 가면 되돌릴 때 빠진다)
+            if prev_t in _SENT_END and t not in _SENT_END and t not in (")", "]") or "\n" in gap or \
+                    prev_t in (")", "]") and k >= 2 and toks[k - 2][0] in _SENT_END and t not in (")", "]"):
                 sid += 1
         ids.append(sid)
     return ids
@@ -71,9 +75,10 @@ def _sentence_ids(toks: list[tuple[str, int]], text: str) -> list[int]:
 
 _QUOTES = set("\"'“”‘’`´")
 # name도 문장째: 모델이 "지우기 + 넣기" 두 덩어리로 바꾼 경우 하나만 되돌리면 글이 중복된다
-SENTENCE_RULES = ("negation", "added_words", "deleted_words", "name")
+SENTENCE_RULES = ("negation", "added_words", "deleted_words", "name", "korean")
 MAX_ADDED = 1    # 문장에 없던 내용어 2개 이상 덧붙이면 되돌림 ("the difference was clear")
 MAX_DELETED = 2  # 문장에서 내용어 3개 이상 사라지면 되돌림
+KOREAN_SENTENCE = 3  # 한 수정에서 한글 어절이 이만큼 사라지면 한글 문장으로 보고 문장째 되돌림
 # 내용어 개수에서 빼는 기능어 (관사·전치사·대명사·조동사 등은 문법 교정으로 넣고 빼는 게 정상)
 _FUNCTION = set("""a an the this that these those it its they them their he him his she her we us our you your
 i me my mine to of in on at for with by from about as into onto than then so and or but if because when
@@ -108,24 +113,6 @@ def _close(a: str, b: str) -> bool:
     if SequenceMatcher(None, a, b).ratio() >= 0.75 or sorted(a) == sorted(b):
         return True  # 철자, 글자 순서(GSP -> GPS)
     return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= 1
-
-
-_CLASS_CODE = re.compile(r"^\d*[A-Z][A-Za-z]{0,2}\d*$")  # 반 코드: 1M, AT, M, 5M, At (2026-11-27 "유마At" -> "Yuma At")
-# 학원 레벨(반) 이름은 어디에 있든 이름으로 본다 (programs/essay/rubric.py LEVEL_GRADE)
-_LEVEL_NAMES = {k for k in LEVEL_GRADE if _HANGUL.search(k)}
-
-
-def _name_slot(ow: list[str], k: int) -> bool:
-    """ow[k]가 자기소개 이름이나 반 이름 자리인가"""
-    prev = [w.lower() for w in ow[max(0, k - 3):k]]
-    nxt = ow[k + 1] if k + 1 < len(ow) else ""
-    if any(ow[k].startswith(n) or ow[k].removeprefix("pre").startswith(n) for n in _LEVEL_NAMES):
-        return True                                # 유마, 레오, pre파보 ...
-    if _CLASS_CODE.match(nxt):                     # 여울1M, 티카 AT, 샘물 M
-        return True
-    if prev[-1:] in (["i'm"], ["im"]) or prev[-2:] == ["i", "am"]:
-        return True                                # I'm 시연 / I am 시연
-    return prev[-2:] == ["name", "is"] or prev[-1:] == ["called"]  # my name is 정아
 
 
 def _content(words) -> list[str]:
@@ -170,10 +157,15 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words) -> list[st
         rest_new = [cw[k].lower() for k in range(j1, j2) if k not in cq]
         if rest_old == rest_new:
             why.append("quote")
-    # 자기소개·반 이름 자리의 한글을 지우거나 바꿈 ("in 티카 AT" -> "in Class AT", "in 여울1M" -> "in Navy 1M",
-    # "I'm 시연" -> "I'm Siyeon"). 다른 한글 단어(시위, 호날두 ...)는 영어로 바꿔도 된다 (2026-11-26 사용자 결정)
-    if any(_HANGUL.match(ow[k]) and ow[k] not in new and _name_slot(ow, k) for k in range(i1, i2)):
-        why.append("name")
+    # 한글을 지우거나 바꿈: 반 이름("in 티카 AT" -> "in Class AT"), 단어("호날두" -> "Ronaldo"), 한글 번역 문장 전부.
+    # 2026-11-26에는 이름 자리 밖의 한글 단어는 영어로 바꿔도 됐지만, 2026-11-30 사용자 결정으로 한글은 모두 그대로 둔다.
+    # 한글 단어 하나("호날두" -> "Ronaldo")는 그 수정만 되돌린다 (문장째 되돌리면 같은 문장의 영어 교정까지 잃는다).
+    # 한글 문장(번역 "[나는 ... 생각한다.]")을 지우거나 문장 경계를 넘는 수정은 문장째 되돌린다:
+    # 모델이 한글을 지우고 그 뜻을 옆 영어 문장에 옮겨 넣기 때문이다 (2026-11-30 id 10666311).
+    lost = [k for k in range(i1, i2) if _HANGUL.match(ow[k]) and ow[k] not in new]
+    if lost:
+        multi_sent = len({sent[k] for k in range(i1, i2)}) > 1
+        why.append("korean" if len(lost) >= KOREAN_SENTENCE or multi_sent else "korean_word")
     # 이름: 문장 중간의 대문자 단어 중 흔한 단어가 아닌 것을, 철자가 비슷하지 않은 말로 바꾸거나 지움
     # (괄호 안 과제 양식 "(Reason)", "[Job]"을 지우는 건 괜찮다)
     if not any(w in _TEMPLATE for w in old):
@@ -228,9 +220,20 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         op_why.append(why)
         if why:
             why_by_sent.setdefault(s, set()).update(why)
+        if "korean" in why:
+            # 한글 문장 삭제가 여러 문장에 걸치면 걸친 문장 모두 ("[한글 번역.]" 삭제가 다음 문장의 "]"까지 이어질 때).
+            # 다른 이유에는 넓히지 않는다: "dr.skill"처럼 마침표로 잘린 문장까지 되돌려 옆 교정을 잃는다
+            for t in {sent[min(x, len(sent) - 1)] for x in range(i1, max(i2, i1 + 1))}:
+                why_by_sent.setdefault(t, set()).add("korean")
     for s, d in delta.items():
         if d != 0:
             why_by_sent.setdefault(s, set()).add("negation")
+    # 한글 단어를 지우고 번역어를 문장의 다른 자리에 넣었으면 ("crisis of 세월호" -> "the Sewol crisis")
+    # 지운 것만 되돌리면 "the Sewol crisis of 세월호"로 겹친다 -> 문장째 되돌린다
+    for (_, i1, i2, j1, j2), s, why in zip(ops, owner, op_why):
+        if "korean_word" in why_by_sent.get(s, ()) and "korean_word" not in why and \
+                any(w[:1].isupper() and w != "I" and w.lower() not in o_words.get(s, ()) for w in cw[j1:j2]):
+            why_by_sent[s].add("korean")
     bad_sent = {s for s, w in why_by_sent.items() if w & set(SENTENCE_RULES)}
     if not why_by_sent:
         return corrected, []
@@ -291,6 +294,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
             elif i1 <= idx[-1] and (i2 > idx[0] or (i1 == i2 and i1 >= idx[0])):
                 js += list(range(j1, j2))
         model_s = corrected[c[min(js)][1]:c[max(js)][1] + len(c[max(js)][0])] if js else ""
-        reason = ", ".join(r for r in ("negation", "added_words", "deleted_words", "quote", "name") if r in why_by_sent[s])
+        reason = ", ".join(r for r in ("negation", "added_words", "deleted_words", "quote", "name", "korean", "korean_word")
+                          if r in why_by_sent[s])
         edits.append(RevertedEdit(original=orig_s, corrected=model_s, reason=reason))
     return "".join(out), edits

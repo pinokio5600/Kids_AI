@@ -69,3 +69,41 @@ def strip_scaffolding(text: str) -> str:
     cleaned = "\n".join(out)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
+
+
+# ---- 한글 줄 숨기기 (2026-11-30) ----
+# 아이가 영어 문장 아래에 단 한글 번역 줄("[나는 ... 생각한다.]")을 모델에 보내면 모델이 그 줄을 지우고
+# 뜻을 옆 영어 문장에 옮겨 쓴다. 안전장치가 되돌리면서 옆 영어 문장의 교정까지 잃었다 (2026-11-30 id 10666311).
+# 한글 문장 줄은 모델에 보내지 않고, 첨삭이 끝난 뒤 같은 자리에 그대로 끼운다. 영어 문장 속 한글 단어("I like 호날두")는 그대로 보낸다.
+_HANGUL_WORD = re.compile(r"[가-힣]+")
+KOREAN_LINE_WORDS = 3  # 한글 어절이 이만큼 있고 영어 단어보다 많으면 한글 문장 줄
+
+
+def is_korean_line(line: str) -> bool:
+    k = len(_HANGUL_WORD.findall(line))
+    return k >= KOREAN_LINE_WORDS and k > len(re.findall(r"[A-Za-z]+", line))
+
+
+def hide_korean_lines(text: str) -> tuple[str, dict[int, str]]:
+    """(모델에 보낼 글, {원래 줄 번호: 한글 줄})"""
+    lines = text.split("\n")
+    hidden = {i: line for i, line in enumerate(lines) if is_korean_line(line)}
+    return "\n".join(line for i, line in enumerate(lines) if i not in hidden), hidden
+
+
+def restore_korean_lines(corrected: str, hidden: dict[int, str], sent_text: str) -> str | None:
+    """숨긴 한글 줄을 제자리에 끼운다. sent_text: 모델에 보낸 글. 모델이 줄 수를 바꿔서 자리를 알 수 없으면 None"""
+    if not hidden:
+        return corrected
+    lines, sent = corrected.split("\n"), sent_text.split("\n")
+    sent_lines = len(sent)
+    # 보낸 글 끝의 빈 줄은 모델 응답(strip)에서 사라진다 ("...damage.\n\n" + 숨긴 마지막 한글 줄)
+    tail = len(sent) - len("\n".join(sent).rstrip("\n").split("\n"))
+    if len(lines) == sent_lines - tail:
+        lines += [""] * tail
+    if len(lines) != sent_lines:
+        return None
+    out, it = [], iter(lines)
+    for i in range(sent_lines + len(hidden)):
+        out.append(hidden[i] if i in hidden else next(it))
+    return "\n".join(out)

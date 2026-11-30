@@ -63,6 +63,8 @@ async def run(limit: int, ids: list[int], dry_run: bool) -> int:
             continue
         streak = 0
         note = f" 되돌림 {len(res.reverted_edits)}" if res.reverted_edits else ""
+        if res.retried:  # 되돌린 문장 재첨삭: 살린 문장/보낸 문장 (programs/essay/grade.py retry_reverted)
+            note += f" 재첨삭 {sum(r['kept'] for r in res.retried)}/{len(res.retried)}"
         if dry_run:
             ok += 1
         elif store.save(conn, row.id, res.html, res.grade):

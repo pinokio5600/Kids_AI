@@ -1,13 +1,15 @@
 """에세이 첨삭·채점: 모델 호출 -> 점수 보정 -> 아이용 HTML 생성."""
+import re
+
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
 from core.llm import DEFAULT_MODEL, NUM_CTX, ollama_chat
-from programs.essay.clean import strip_scaffolding
-from programs.essay.guard import RevertedEdit, guard
+from programs.essay.clean import hide_korean_lines, restore_korean_lines, strip_scaffolding
+from programs.essay.guard import SENTENCE_RULES, RevertedEdit, guard
 from programs.essay.mistakes import mistake_types, mistakes_text
-from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, SuggestionOutput, build_messages,
-                                   build_suggestion_messages, suggestion_band)
+from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, SuggestionOutput, build_messages,
+                                   build_retry_messages, build_suggestion_messages, suggestion_band)
 from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.suggest_guard import facts_text, filter_suggestions
@@ -31,6 +33,56 @@ class EssayResponse(BaseModel):
     reverted_edits: list[RevertedEdit]
     us_grade: int             # 채점에 적용한 미국 학년
     model: str
+    # 되돌린 문장을 엄격한 지시로 다시 고친 결과 (2026-11-30). kept=False면 다시 걸려서 원문을 뒀다
+    retried: list[dict] = []
+
+
+def _shouted(original: str, fixed: str) -> bool:
+    """소문자로 쓴 단어를 대문자로만 바꿈 ("improve dr." -> "improve DR.", 평가셋 6691989)"""
+    low = {w for w in re.findall(r"[A-Za-z]{2,}", original) if not w.isupper()}
+    return any(w.isupper() and w not in low and any(w.lower() == x.lower() for x in low)
+               for w in re.findall(r"[A-Za-z]{2,}", fixed))
+
+
+async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit], model: str
+                         ) -> tuple[str, list[RevertedEdit], list[dict]]:
+    """문장째 되돌린 문장만 한 번의 호출로 다시 고친 뒤 안전장치를 다시 거친다.
+    실패하거나 답 개수가 안 맞으면 처음 결과 그대로"""
+    targets = []
+    for e in reverted:
+        o = e.original.strip()
+        # 되돌린 문장에도 대소문자 교정은 남아 있어서("because" -> "Because") 대소문자를 무시하고 찾는다
+        at = corrected.lower().find(o.lower())
+        # 짝 안 맞는 "["는 과제 양식 조각이라 보내지 않는다 ("[purpose of the holiday ?" -> "What is the purpose ..." 지어냄)
+        if set(e.reason.split(", ")) & set(SENTENCE_RULES) and any(ch.isalpha() and ch.isascii() for ch in o) \
+                and o.count("[") == o.count("]") and at >= 0 and corrected[at:at + len(o)] not in targets:
+            targets.append(corrected[at:at + len(o)])
+    if not targets:
+        return corrected, reverted, []
+    payload = {
+        "model": model,
+        "messages": build_retry_messages(targets),
+        "stream": False,
+        "think": False,
+        "format": RetryOutput.model_json_schema(),
+        "options": {"num_ctx": NUM_CTX, "temperature": 0, "seed": 0},
+    }
+    try:
+        fixed = RetryOutput.model_validate_json(await ollama_chat(payload, timeout=300)).sentences
+    except (HTTPException, ValidationError):
+        return corrected, reverted, []
+    if len(fixed) != len(targets):
+        return corrected, reverted, []
+    new = corrected
+    fixed = [f.strip() if f.strip() and not _shouted(o, f) else o for o, f in zip(targets, fixed)]
+    for o, f in zip(targets, fixed):
+        if f != o:
+            new = new.replace(o, f, 1)
+    new_corrected, new_reverted = guard(text, new)
+    still = {e.original.strip().lower() for e in new_reverted}
+    log = [{"original": o, "retry": f, "kept": f != o and o.lower() not in still}
+           for o, f in zip(targets, fixed)]
+    return new_corrected, new_reverted, log
 
 
 async def grade_essay(essay: str, topic: str | None = None, level_name: str | None = None,
@@ -41,9 +93,13 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         raise HTTPException(status_code=422, detail="과제 양식을 빼고 나니 에세이 내용이 없습니다.")
     us_grade = grade_for_level(level_name) or DEFAULT_GRADE
     model = model or DEFAULT_MODEL
+    # 한글 문장 줄은 모델에 보내지 않고 첨삭 뒤 제자리에 끼운다 (programs/essay/clean.py hide_korean_lines)
+    model_text, hidden = hide_korean_lines(text)
+    if not model_text.strip():
+        model_text, hidden = text, {}
     payload = {
         "model": model,
-        "messages": build_messages(text, topic, us_grade),
+        "messages": build_messages(model_text, topic, us_grade),
         "stream": False,
         "think": think,
         "format": ModelOutput.model_json_schema(),
@@ -56,7 +112,11 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     except ValidationError:
         raise HTTPException(status_code=502, detail=f"모델 응답 형식이 잘못됐습니다: {content[:500]}")
 
-    corrected, reverted = guard(text, out.corrected.strip())
+    model_out = out.corrected.strip()
+    # 줄 수가 달라 자리를 못 찾으면 한글 줄 없는 첨삭을 그대로 넘긴다 (안전장치가 한글 줄 삭제를 문장째 되돌린다)
+    model_out = restore_korean_lines(model_out, hidden, model_text) or model_out
+    corrected, reverted = guard(text, model_out)
+    corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)
     scores = clamp({**out.scores.model_dump(), "grammar": grammar_score(text, corrected)})
     total_score = total(scores)
@@ -92,4 +152,5 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         reverted_edits=reverted,
         us_grade=us_grade,
         model=model,
+        retried=retried,
     )

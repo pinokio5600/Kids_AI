@@ -56,13 +56,13 @@ def main():
     out_dir = ROOT / "data" / "essay" / "exports"
     out_dir.mkdir(parents=True, exist_ok=True)
     cards = []
-    for r in logged:
+    for n, r in enumerate(logged, 1):
         d = db.get(r["id"], {})
         edited = " · <b>이후 선생님 수정</b>" if d.get("edited_by_teacher") else ""
         reverts = f" · 되돌림 {r['reverts']}" if r["reverts"] else ""
         cards.append(f"""
-<section>
-  <h3>id {r['id']} · {html.escape(d.get('level') or '')}</h3>
+<section id="n{n}">
+  <h3>#{n} · id {r['id']} · {html.escape(d.get('level') or '')}</h3>
   <p class="meta">등급 {html.escape(d.get('eval') or r['grade_log'])} · {r['score']}/20{reverts}{edited} · {r['seconds']}초</p>
   <div class="cols">
     <div><h4>원문</h4><div class="box pre">{html.escape(d.get('writing') or '')}</div></div>

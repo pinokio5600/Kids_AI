@@ -177,3 +177,28 @@ def build_suggestion_messages(essay: str, corrected: str, scores: dict, grade: i
     if mistakes:
         user += f"\n\n{mistakes}"
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+# ---- 되돌린 문장 재첨삭 (2026-11-30) ----
+# 안전장치(guard.py)는 문장에 지어낸 말이 하나라도 있으면 그 문장의 수정을 모두 되돌린다. 그러면 같은 문장의 맞는 교정
+# ("a very bed" -> "a very bad")도 잃는다 (2026-11-30 배치: 되돌림 있는 글 26/73). 되돌린 문장만 모아 더 엄격한 지시로
+# 한 번 더 고치게 하고, 결과는 다시 안전장치를 거친다.
+RETRY_RULES = f"""You fix English sentences written by a young student learning English as a foreign language.
+{FIX_RULES}
+- STRICT: Fix ONLY spelling, grammar, capitalization, and punctuation mistakes.
+  Keep every word the student wrote unless that word itself is wrong.
+  Do not add any new noun, verb, adjective, or idea. Do not explain or complete the student's thought.
+  You may add or change only small words (a, an, the, is, are, to, of, in, for, it, that, they ...).
+- Never add or remove "not", "no", "never", or other negative words.
+- If a part is too unclear to fix without guessing, leave that part exactly as written.
+- Return exactly one fixed sentence for each input sentence, in the same order."""
+
+
+class RetryOutput(BaseModel):
+    sentences: list[str] = Field(description="The fixed sentences, one for each input sentence, same order.")
+
+
+def build_retry_messages(sentences: list[str]) -> list[dict]:
+    numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(sentences, 1))
+    return [{"role": "system", "content": RETRY_RULES + '\n\nReturn only JSON: {"sentences": [...]}'},
+            {"role": "user", "content": f"Sentences ({len(sentences)}):\n{numbered}"}]
