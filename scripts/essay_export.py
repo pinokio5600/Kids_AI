@@ -55,15 +55,21 @@ def main():
 
     out_dir = ROOT / "data" / "essay" / "exports"
     out_dir.mkdir(parents=True, exist_ok=True)
-    cards = []
+    cards, scores, grades = [], [], {}
     for n, r in enumerate(logged, 1):
         d = db.get(r["id"], {})
         edited = " · <b>이후 선생님 수정</b>" if d.get("edited_by_teacher") else ""
-        reverts = f" · 되돌림 {r['reverts']}" if r["reverts"] else ""
+        reverts = f" · 배치 때 되돌림 {r['reverts']}" if r["reverts"] else ""
+        # 점수는 DB 첨삭본에서 읽는다 (scripts/essay_redo.py로 다시 저장했으면 배치 로그 점수와 다르다)
+        m = re.search(r"Total (\d+)/20", d.get("rewriting") or "")
+        score = int(m[1]) if m else r["score"]
+        scores.append(score)
+        g = (d.get("eval") or r["grade_log"]).strip()
+        grades[g] = grades.get(g, 0) + 1
         cards.append(f"""
 <section id="n{n}">
   <h3>#{n} · id {r['id']} · {html.escape(d.get('level') or '')}</h3>
-  <p class="meta">등급 {html.escape(d.get('eval') or r['grade_log'])} · {r['score']}/20{reverts}{edited} · {r['seconds']}초</p>
+  <p class="meta">등급 {html.escape(d.get('eval') or r['grade_log'])} · {score}/20{reverts}{edited} · {r['seconds']}초</p>
   <div class="cols">
     <div><h4>원문</h4><div class="box pre">{html.escape(d.get('writing') or '')}</div></div>
     <div><h4>AI 첨삭 (아이 화면)</h4><div class="box">{d.get('rewriting') or '(첨삭본 없음)'}</div></div>
@@ -78,12 +84,9 @@ def main():
 {''.join(cards)}""", encoding="utf-8")
     out.chmod(0o600)
 
-    grades = {}
-    for r in logged:
-        grades[r["grade_log"]] = grades.get(r["grade_log"], 0) + 1
     edited = sum(1 for d in db.values() if d["edited_by_teacher"])
     print(f"{day}: {len(logged)}편 (DB에서 찾음 {len(db)}), 등급 {dict(sorted(grades.items()))}, "
-          f"평균 {sum(r['score'] for r in logged) / len(logged):.1f}/20, 되돌림 있는 글 {sum(1 for r in logged if r['reverts'])}, "
+          f"평균 {sum(scores) / len(scores):.1f}/20 (DB 기준), 배치 때 되돌림 있는 글 {sum(1 for r in logged if r['reverts'])}, "
           f"이후 선생님 수정 {edited}")
     print(f"저장: {out}")
 

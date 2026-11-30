@@ -147,3 +147,26 @@ def save(conn, essay_id: int, html: str, grade: str) -> bool:
     cur = conn.cursor()
     cur.execute(SQL_SAVE, html, grade, SYSTEM_MPIDX, essay_id)
     return cur.rowcount == 1
+
+
+# 다시 첨삭해서 덮어쓰기 (scripts/essay_redo.py, 2026-11-30 사용자 지시): 이미 AI가 첨삭한 글을 새 코드로 다시 저장.
+# 선생님 첨삭을 덮어쓰지 않게: 첨삭자가 아직 시스템 계정이고, 첨삭본이 읽어 둔 AI 첨삭본과 글자까지 같을 때만 쓴다.
+# 첨삭 날짜(GptCorrectDt)·GPTCorrectYn은 처음 배치 값 그대로 둔다.
+# ? 자리: 새 html, 새 grade, id, 시스템 id, 읽어 둔 기존 html
+SQL_RESAVE = """
+UPDATE HC_HomeWork_Student
+SET ReWriting = ?,
+    Eval = ?
+WHERE HomeWorkStudentIdx = ?
+  AND CorrectMpIdx = ?
+  AND ReWriting = CAST(? AS varchar(max))
+"""
+# pyodbc가 긴 문자열을 ntext로 보내서 varchar(max)와 = 비교가 안 된다 (오류 402) -> CAST
+
+
+def resave(conn, essay_id: int, html: str, grade: str, old_html: str) -> bool:
+    """덮어썼으면 True. 그 사이 선생님이 고쳤거나 첨삭본이 바뀌었으면 False"""
+    html = html.encode("ascii", "xmlcharrefreplace").decode("ascii")  # save()와 같은 이유
+    cur = conn.cursor()
+    cur.execute(SQL_RESAVE, html, grade, essay_id, SYSTEM_MPIDX, old_html)
+    return cur.rowcount == 1
