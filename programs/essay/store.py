@@ -21,6 +21,8 @@ class PendingEssay:
     essay: str
     topic: str | None
     level_name: str | None
+    book: str | None = None   # 숙제에 연결된 교재 이름 (예: "2026 중등 11월 News_Nobel Prize Medicine")
+    unit: str | None = None   # 교재 단원 (예: "UNIT 6 에세이", "Day 1")
 
 
 # 첨삭 대상: 학원에서 쓰던 "첨삭할 학생 뽑기" 쿼리를 배치용으로 다듬음
@@ -35,6 +37,8 @@ FROM HC_HomeWork_Student a
 JOIN HC_HomeWork_Detail d ON d.HomeWorkItemIdx = a.HomeWorkItemIdx
 JOIN P_Class b ON b.ClassIdx = a.ClassIdx
 LEFT JOIN C_LevelName L ON L.LevelNameIdx = b.LevelNameIdx
+LEFT JOIN P_Book_Unit u ON u.BookUnitIdx = d.BookUnitIdx
+OUTER APPLY (SELECT TOP 1 BookName FROM P_Book bk WHERE bk.BookJaeGoListIdx = u.BookJaeGoListIdx) bk
 WHERE d.HomeWorkKind IN ('2', '3')  -- 2 = 에세이, 3 = 뉴스
   AND a.Writing <> ''
   AND (a.ReWriting IS NULL OR a.ReWriting = '')
@@ -43,7 +47,10 @@ WHERE d.HomeWorkKind IN ('2', '3')  -- 2 = 에세이, 3 = 뉴스
               WHERE h.MPIdx = a.MPIdx AND g.FrCode = 0)
   AND EXISTS (SELECT 1 FROM P_Class_BaeJung bj WHERE bj.MPIdx = a.MPIdx AND bj.Status = '1')
 """
-_COLUMNS = "a.HomeWorkStudentIdx, a.Writing, NULL AS topic, L.LevelName"
+# 교재 (2026-11-30): 숙제 -> 교재 단원(HC_HomeWork_Detail.BookUnitIdx -> P_Book_Unit) -> 교재 이름(P_Book).
+# 반마다 숙제는 따로지만 같은 교재 단원이면 같은 주제다 (11/28 배치 220편: 숙제 61개 -> 단원 10개, 217편 연결).
+# 단원의 본문·질문 칸은 비어 있어서 교재 이름·단원명만 쓴다. P_Book은 같은 교재가 여러 줄이라 TOP 1.
+_COLUMNS = "a.HomeWorkStudentIdx, a.Writing, NULL AS topic, L.LevelName, bk.BookName, u.UnitNm"
 
 # ? 자리: 최대 건수. 오래된 글부터.
 SQL_PENDING = f"SELECT TOP (?) {_COLUMNS} {_PENDING_FROM} ORDER BY a.HomeWorkStudentIdx"
@@ -99,7 +106,7 @@ def connect():
 
 
 def _rows(cur) -> list[PendingEssay]:
-    return [PendingEssay(id=r[0], essay=r[1], topic=r[2], level_name=r[3]) for r in cur.fetchall()]
+    return [PendingEssay(id=r[0], essay=r[1], topic=r[2], level_name=r[3], book=r[4], unit=r[5]) for r in cur.fetchall()]
 
 
 def fetch_pending(conn, limit: int) -> list[PendingEssay]:
@@ -119,10 +126,14 @@ def fetch_by_ids(conn, ids: list[int]) -> list[PendingEssay]:
 
 # 결과 확인용 (읽기만): 배치가 처리한 글의 원본·첨삭본·등급, 그 뒤 선생님이 고쳤는지(CorrectMpIdx)
 SQL_RESULT = """
-SELECT a.HomeWorkStudentIdx, L.LevelName, a.Writing, a.ReWriting, a.Eval, a.CorrectMpIdx, a.GptCorrectDt
+SELECT a.HomeWorkStudentIdx, L.LevelName, a.Writing, a.ReWriting, a.Eval, a.CorrectMpIdx, a.GptCorrectDt,
+       bk.BookName, u.UnitNm
 FROM HC_HomeWork_Student a
 JOIN P_Class b ON b.ClassIdx = a.ClassIdx
 LEFT JOIN C_LevelName L ON L.LevelNameIdx = b.LevelNameIdx
+LEFT JOIN HC_HomeWork_Detail d ON d.HomeWorkItemIdx = a.HomeWorkItemIdx
+LEFT JOIN P_Book_Unit u ON u.BookUnitIdx = d.BookUnitIdx
+OUTER APPLY (SELECT TOP 1 BookName FROM P_Book bk WHERE bk.BookJaeGoListIdx = u.BookJaeGoListIdx) bk
 WHERE a.HomeWorkStudentIdx = ?
 """
 
@@ -135,7 +146,8 @@ def fetch_results(conn, ids: list[int]) -> list[dict]:
         r = cur.fetchone()
         if r:
             out.append({"id": r[0], "level": r[1], "writing": r[2], "rewriting": r[3], "eval": r[4],
-                        "edited_by_teacher": r[5] not in (None, SYSTEM_MPIDX), "corrected_on": r[6]})
+                        "edited_by_teacher": r[5] not in (None, SYSTEM_MPIDX), "corrected_on": r[6],
+                        "book": r[7], "unit": r[8]})
     return out
 
 

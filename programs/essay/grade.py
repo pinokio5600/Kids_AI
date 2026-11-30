@@ -13,6 +13,7 @@ from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, Su
 from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.suggest_guard import facts_text, filter_suggestions
+from programs.essay.terms import fix_terms
 
 
 class EssayScores(BaseModel):
@@ -86,8 +87,9 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
 
 
 async def grade_essay(essay: str, topic: str | None = None, level_name: str | None = None,
-                      model: str | None = None, think: bool = False) -> EssayResponse:
-    """에세이를 첨삭(틀린 것만 고침)하고 채점해서 아이용 HTML과 함께 반환"""
+                      model: str | None = None, think: bool = False, book: str | None = None) -> EssayResponse:
+    """에세이를 첨삭(틀린 것만 고침)하고 채점해서 아이용 HTML과 함께 반환.
+    book: 숙제에 연결된 교재 이름 (store.PendingEssay.book). 있으면 그 교재 용어 철자를 코드로 고친다 (terms.py)"""
     text = strip_scaffolding(essay)
     if not text:
         raise HTTPException(status_code=422, detail="과제 양식을 빼고 나니 에세이 내용이 없습니다.")
@@ -117,6 +119,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     model_out = restore_korean_lines(model_out, hidden, model_text) or model_out
     corrected, reverted = guard(text, model_out)
     corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
+    # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
+    corrected = fix_terms(corrected, book)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)
     scores = clamp({**out.scores.model_dump(), "grammar": grammar_score(text, corrected)})
     total_score = total(scores)

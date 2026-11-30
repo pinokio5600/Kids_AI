@@ -52,7 +52,7 @@ async def run(limit: int, ids: list[int], dry_run: bool) -> int:
     for n, row in enumerate(rows, 1):
         t = time.time()
         try:
-            res = await grade_essay(row.essay, row.topic, row.level_name)
+            res = await grade_essay(row.essay, row.topic, row.level_name, book=row.book)
         except Exception as e:  # 한 편 실패가 배치 전체를 멈추지 않게
             fail += 1
             streak += 1

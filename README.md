@@ -95,6 +95,15 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   소문자 단어를 대문자로만 바꾼 결과("dr." -> "DR.")는 버린다. 평가셋 300편: 재첨삭한 글 40편, 되돌린 문장 51개 중 25개를
   살림 (bed -> bad, thunk -> thought 등), 나쁜 결과 0, 기존 교정을 잃은 글 0. 재첨삭 호출 평균 0.5초 (최대 1.5초),
   300편 전체 시간의 1.7%. 배치 로그에 `재첨삭 살린 수/보낸 수`로 남는다
+- 교재: 배치가 글을 읽을 때 숙제의 교재 단원·교재 이름도 읽는다 (`store.py`, HC_HomeWork_Detail.BookUnitIdx -> P_Book_Unit -> P_Book,
+  2026-11-30). 반마다 숙제는 따로지만 같은 단원이면 같은 주제 (11/28 배치 220편: 숙제 61개 -> 단원 10개, 217편 연결).
+  단원의 본문·질문 칸은 비어 있어서 교재 이름·단원명만 있다. 디베이트 교재는 이름에 주제(motion)가 없다
+- `terms.py`: 교재 이름에 Nobel이 있는 글은 Novel/Noble/Nobble Prize, Nobel pirze/price 등을 코드로 Nobel Prize로 고친다
+  (안전장치·재첨삭 뒤, 2026-11-30). 철자 틀린 단어만 바꾸고 Prize를 넣지는 않는다 ("novel centered" -> "Nobel centered").
+  novel/noble은 원래 뜻으로도 써서 Prize·centered·laureate 앞에서만 고친다. 11/28 노벨 교재 글 193편 중 45편에 틀린 철자 140곳.
+  모델은 같은 실수를 글마다 다르게 고쳤다 (6번 다 놔둔 글, "Novle" -> "a Novel")
+- 다시 첨삭해서 덮어쓰기 (`scripts/essay_redo.py --date YYYY-MM-DD [--dry-run]`): 코드가 나아졌을 때 그날 배치 결과를 갱신.
+  첨삭자가 시스템 계정이고 첨삭본이 읽어 둔 그대로일 때만 쓴다 (`store.resave`). 기존 첨삭본은 `data/essay/backups/`에 백업
 - 채점 기준·레벨별 학년: `rubric.py`
 - 선생님 첨삭 데이터 변환: `scripts/build_teacher_dataset.py`
 - 선생님 첨삭과 비교 평가: `scripts/eval_essay.py`

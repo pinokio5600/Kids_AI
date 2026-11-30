@@ -52,7 +52,7 @@ async def run(ids: list[int], dry_run: bool) -> int:
     for n, r in enumerate(targets, 1):
         t = time.time()
         try:
-            res = await grade_essay(r["writing"], None, r["level"])
+            res = await grade_essay(r["writing"], None, r["level"], book=r["book"])
         except Exception as e:
             log(f"[{n}/{len(targets)}] id={r['id']} 실패: {type(e).__name__}: {str(e)[:200]}")
             continue
