@@ -66,7 +66,18 @@ def render_body(original: str, corrected: str, notes: list[dict] | None = None) 
             for text in note_at.pop(pending.pop(0)):
                 out.append(f' <span style="{STYLE_NOTE}">({_esc(text)})</span>')
 
+    ops = []
     for op, i1, i2, j1, j2 in opcodes([_norm(t[0]) for t in a], [_norm(t[0]) for t in b]):
+        # 줄 끝 마침표 + 다음 줄 첫 글자 대문자("dogs\nthey" -> "dogs.\nThey")는 마침표를 따로 떼어
+        # 넣은 것으로 본다. 그래야 마침표가 앞 줄 끝에 붙는다
+        if op == "replace" and j2 - j1 > 1 and b[j1][0] in ".!?" and i1 > 0 and "\n" in a[i1 - 1][1]:
+            ops += [("insert", i1, i1, j1, j1 + 1), ("replace", i1, i2, j1 + 1, j2)]
+        else:
+            ops.append((op, i1, i2, j1, j2))
+    deferred = ""  # 앞 단어에서 미룬 원문 줄바꿈
+    for n, (op, i1, i2, j1, j2) in enumerate(ops):
+        # 바로 뒤에 새로 넣은 것(줄 끝에 붙인 마침표 등)이 있으면 원문 줄바꿈은 그 뒤로 미룬다
+        insert_next = n + 1 < len(ops) and ops[n + 1][0] == "insert"
         if op in ("delete", "replace"):
             deleted = re.sub(r"\s+", " ", "".join(t + s for t, s, _ in a[i1:i2])).strip()
             is_word = deleted[:1].isalnum()
@@ -87,12 +98,21 @@ def render_body(original: str, corrected: str, notes: list[dict] | None = None) 
                 # 모델이 줄바꿈을 빼먹거나 빈 줄을 더 넣어도(지시 위반) 바뀌지 않은 단어 뒤에서는 원문 줄 모양을 지킨다
                 orig_space = a[i1 + k - j1][1]
                 if "\n" in orig_space or "\n" in space:
-                    space = orig_space
+                    # 줄 끝에 마침표를 넣으면 원문 줄바꿈을 여기 붙이면 "."이 다음 줄 맨 앞에 혼자 찍힌다 (2026-12-01)
+                    if k == j2 - 1 and insert_next and "\n" not in space:
+                        deferred = orig_space
+                    else:
+                        space = orig_space
             else:
                 out.append(f'<span style="{STYLE_INS}">{_esc(tok)}</span>')
                 # 고친 부분이 줄 끝에 걸쳐 있으면, 고친 마지막 단어 뒤에 원문 줄바꿈을 붙인다
                 if k == j2 - 1 and i2 > i1 and "\n" in a[i2 - 1][1] and "\n" not in space:
                     space = a[i2 - 1][1]
+                # 줄 끝에 새로 넣은 것이면, 앞 단어에서 미룬 원문 줄바꿈을 넣은 것 뒤에 붙인다
+                elif k == j2 - 1 and op == "insert" and deferred:
+                    if "\n" not in space:
+                        space = deferred
+                    deferred = ""
             emit_notes(start + len(tok))
             out.append(_ws(space))
     emit_notes(len(corrected) + 1)

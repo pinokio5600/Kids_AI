@@ -222,13 +222,14 @@ def build_retry_messages(sentences: list[str]) -> list[dict]:
 # 첨삭에서 고치게 하면 모델이 어느 쪽에 맞출지 잘못 골라 아이의 맞는 결론을 뒤집었다.
 # 모든 글을 생각 모드로 판정하면 편당 40초(많은 날 4시간)라서, 글자 규칙에 걸린 글만 이 프롬프트로 다시 본다.
 SIDE_RULES = """You check one student essay. The student states an opinion near the beginning and again at the end.
-A simple word check found that these two sentences use different side words (agree / disagree).
+A simple word check found that these two sentences use different side words (agree / disagree, or "more harm than good" / "more good than harm").
 Decide whether they really take DIFFERENT sides, by reading what each sentence agrees or disagrees WITH.
   "same"      - both sentences support the same position. Different words can still mean the same side:
                 "I agree that AI will help people" and "I disagree that AI will attack people" are the same side.
                 Also "same" if one of them is about someone else's opinion ("they disagree", "I respect the agree team").
   "different" - the student clearly takes one side at the beginning and the opposite side at the end
-                (e.g., "I agree with the motion that X" ... "In conclusion, I disagree with the motion that X").
+                (e.g., "I agree with the motion that X" ... "In conclusion, I disagree with the motion that X";
+                "I think X does more harm than good" ... "In conclusion, X has more advantages than disadvantages").
   "unclear"   - you cannot tell.
 Answer "different" only when you are sure. Use the rest of the essay only to understand what each sentence refers to."""
 

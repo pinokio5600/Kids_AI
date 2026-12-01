@@ -114,7 +114,11 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   엇갈리면 고치지 않고 개선 제안 맨 앞에 "Check your side: ..."로 알려 준다. 1단계 글자 규칙(I agree / I disagree 첫 문장과
   마지막 문장이 다름)에 걸린 글만 2단계로 생각 모드가 뜻을 읽고 판정한다. 지난 일주일 1374편 중 6편이 걸렸고(하루 0~2편),
   편당 11~77초. 주제를 같이 넣으면 6편 모두 맞게 판정 (3편 알림, 낱말만 달랐던 3편은 알림 안 함). 주제 없이 판정하면
-  주제 문장을 잘못 옮겨 쓴 글 1편을 틀려서 `ESSAY_TOPIC=1`과 함께 켠다. 모든 글을 생각 모드로 보면 많은 날 4시간이라 안 한다
+  주제 문장을 잘못 옮겨 쓴 글 1편을 틀려서 `ESSAY_TOPIC=1`과 함께 켠다. 모든 글을 생각 모드로 보면 많은 날 4시간이라 안 한다.
+  12-01 추가: "I think X does more harm than good" ... "X has more advantages than disadvantages"처럼 harm/good으로 밝힌
+  입장도 1단계에서 비교한다. 지난주 1374편에서 4편 더 걸렸고(합계 10편) 4편 모두 맞게 판정 (알림 2, 같은 쪽 2)
+- 첨삭 화면 (`render.py`, 2026-12-01): 줄 끝에 넣은 마침표가 다음 줄 맨 앞에 혼자 찍히던 문제를 고쳤다
+  (12/1 배치 91편 중 4편, 한 편은 7곳). 원문 줄바꿈을 넣은 마침표 뒤로 옮긴다. 첨삭 내용은 그대로, 보이는 위치만 바뀜
 - 다시 첨삭해서 덮어쓰기 (`scripts/essay_redo.py --date YYYY-MM-DD [--dry-run]`): 코드가 나아졌을 때 그날 배치 결과를 갱신.
   첨삭자가 시스템 계정이고 첨삭본이 읽어 둔 그대로일 때만 쓴다 (`store.resave`). 기존 첨삭본은 `data/essay/backups/`에 백업
 - 채점 기준·레벨별 학년: `rubric.py`
