@@ -1,7 +1,9 @@
 """모델 첨삭에서 위험한 수정을 걸러낸다 (모델이 지시를 안 따라도 막는 마지막 안전장치).
 
 문장 단위로 되돌리는 것 (그 문장에 걸친 수정을 모두 원문으로):
-  - negation: 문장 안 부정어(not, no, never, n't, cannot ...) 개수가 달라짐 -> 주장이 뒤집힐 수 있다
+  - negation: 문장 안 부정어(not, no, never, n't, cannot ...)와 disagree 개수가 달라짐,
+      또는 좋다/나쁘다 단어(good, harm, beneficial, harmful ...) 순서가 바뀜 ("more harm than good" -> "more good than harm")
+      -> 주장이 뒤집힐 수 있다 ("I agree" -> "I disagree"는 되돌리고 "I don't agree" -> "I disagree"는 통과)
       "should not be able to be erased" -> "should be erased", "if we don't erase" -> don't 삭제
       어순 교정("be not erased" -> "not be erased"), "isn't" -> "is not"은 개수가 같아서 통과
   - added_words: 원문 문장에 없던 내용어(기능어·철자 고친 단어 제외)를 한 곳에 2개 이상 덧붙이거나, [ ] ( ) 설명을 넣음
@@ -54,8 +56,42 @@ def _tokens(text: str) -> list[tuple[str, int]]:
     return [(re.sub(r"[’`´]", "'", m.group()), m.start()) for m in _TOKEN.finditer(text)]
 
 
+def _against(w: str) -> bool:
+    """반대 입장 단어 disagree. 철자 틀린 "disgree" "disaagree"도 센다.
+    oppose/opposite/against는 세지 않는다: "opp side" -> "opposing side"(상대 팀), "protect against"(전치사) 같은
+    맞는 교정이 걸렸다 (저장된 평가 결과 2040편)"""
+    lw = w.lower()
+    return lw.startswith("dis") and SequenceMatcher(None, lw[:8], "disagree").ratio() >= 0.75
+
+
+_GOOD = {"good", "well", "better", "best", "benefit", "benefits", "beneficial", "helpful", "advantage", "advantages",
+         "positive", "useful"}
+_BAD = {"bad", "badly", "worse", "worst", "harm", "harms", "harmful", "disadvantage", "disadvantages", "negative",
+        "useless", "dangerous"}
+
+
+def _pol(w: str) -> str | None:
+    """좋다(+) / 나쁘다(-) 단어"""
+    lw = w.lower()
+    return "+" if lw in _GOOD else "-" if lw in _BAD else None
+
+
+def _polarity(words: list[str]) -> list[str]:
+    """문장 안 좋다/나쁘다 단어의 순서. 같은 표시가 이어지면 하나로 ("good and helpful" -> +)"""
+    out = []
+    for k, w in enumerate(words):
+        p = _pol(w)
+        if p and w.lower() == "well" and k > 0 and words[k - 1].lower() == "as":
+            p = None  # "as well as"
+        if p and (not out or out[-1] != p):
+            out.append(p)
+    return out
+
+
 def _neg(words: list[str]) -> int:
-    return sum(w.lower() in NEGATIONS or w.lower().endswith("n't") for w in words)
+    # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
+    # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
+    return sum(w.lower() in NEGATIONS or w.lower().endswith("n't") or _against(w) for w in words)
 
 
 def _sentence_ids(toks: list[tuple[str, int]], text: str) -> list[int]:
@@ -206,12 +242,15 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for k, w in enumerate(ow):
         o_words.setdefault(sent[k], set()).add(w.lower())
     c_words: dict[int, set] = {}
+    c_seq: dict[int, list] = {}  # 문장별 첨삭 단어 (순서대로, 좋다/나쁘다 순서 비교용)
     for op, i1, i2, j1, j2 in opcodes:
         if op == "equal":
             for k in range(i2 - i1):
                 c_words.setdefault(sent[i1 + k], set()).add(cw[j1 + k].lower())
+                c_seq.setdefault(sent[i1 + k], []).append(cw[j1 + k])
         else:
             c_words.setdefault(sent[min(i1, len(sent) - 1)], set()).update(w.lower() for w in cw[j1:j2])
+            c_seq.setdefault(sent[min(i1, len(sent) - 1)], []).extend(cw[j1:j2])
     for _, i1, i2, j1, j2 in ops:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
@@ -227,6 +266,27 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
                 why_by_sent.setdefault(t, set()).add("korean")
     for s, d in delta.items():
         if d != 0:
+            why_by_sent.setdefault(s, set()).add("negation")
+    # 좋다/나쁘다 단어의 순서가 바뀜 ("more harm than good" -> "more good than harm",
+    # "not only beneficial" -> "not only harmful"): 부정어 없이 주장이 뒤집힌다 (2026-11-30)
+    # 철자 교정(한 단어 -> 비슷한 철자의 한 단어: "bed" -> "bad", "hatm" -> "harm", "harming" -> "harm")은
+    # 원문 쪽도 고친 단어로 보고 비교한다. 철자가 다른 말로 바꾼 것("beneficial" -> "harmful")만 걸린다
+    # 단어 수가 다른 교정("is a bed things" -> "are bad things", "goodI" -> "good. I")도 수정 안에서 철자가 가까운 원문 단어를 찾는다
+    o_norm = list(ow)
+    for op, i1, i2, j1, j2 in opcodes:
+        if op != "replace":
+            continue
+        for j in range(j1, j2):
+            if not _pol(cw[j]):
+                continue
+            best = max(range(i1, i2), key=lambda k: SequenceMatcher(None, ow[k].lower(), cw[j].lower()).ratio())
+            if SequenceMatcher(None, ow[best].lower(), cw[j].lower()).ratio() >= 0.6:
+                o_norm[best] = cw[j]
+    o_seq: dict[int, list] = {}
+    for k, w in enumerate(o_norm):
+        o_seq.setdefault(sent[k], []).append(w)
+    for s in {sent[min(i1, len(sent) - 1)] for _, i1, _, _, _ in ops}:
+        if _polarity(o_seq.get(s, [])) != _polarity(c_seq.get(s, [])):
             why_by_sent.setdefault(s, set()).add("negation")
     # 한글 단어를 지우고 번역어를 문장의 다른 자리에 넣었으면 ("crisis of 세월호" -> "the Sewol crisis")
     # 지운 것만 되돌리면 "the Sewol crisis of 세월호"로 겹친다 -> 문장째 되돌린다

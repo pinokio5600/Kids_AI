@@ -66,12 +66,24 @@ def build_messages(essay: str, topic: str | None, grade: int | None) -> list[dic
         "Return only JSON with: corrected, scores {structure, content}, suggestions.",
     ])
     topic_line = (
-        f"Assignment topic: {topic}"
+        topic_text(topic)
         if topic else
         "Assignment topic: (not given) - infer it from the essay and judge whether the essay stays on it."
     )
     user = f"{topic_line}\n\nStudent essay:\n{essay}"
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+# 주제 (2026-11-30): 배치는 같은 숙제·교재 단원 글들에서 찾은 주제를 넘긴다 (programs/essay/topic.py).
+# 주제 문장이 "~가 해롭다"여도 아이는 찬성·반대 어느 쪽이든 쓸 수 있다. 반대편 글을 주제에서 벗어났다고 보거나
+# 아이 입장을 주제 문장 쪽으로 읽지 않게 한다.
+def topic_text(topic: str) -> str:
+    return (f"Assignment topic (from the class materials): {topic}\n"
+            "Students may agree or disagree with a motion; either side is on topic. "
+            "Read the student's own side from the essay (e.g., \"I agree\", \"I disagree\", "
+            "\"does more good than harm\"); do not assume it from the topic.\n"
+            "Never change the student's side words (agree / disagree, harm / good, for / against) or their "
+            "conclusion, even if they seem to contradict the student's reasons.")
 
 
 # ---- 개선 제안 전용 호출 (2026-11-26) ----
@@ -157,7 +169,7 @@ def suggestion_level_rules(grade: int | None) -> str:
 
 
 def build_suggestion_messages(essay: str, corrected: str, scores: dict, grade: int | None,
-                              facts: str = "", mistakes: str = "") -> list[dict]:
+                              facts: str = "", mistakes: str = "", topic: str | None = None) -> list[dict]:
     """essay: 양식 정리한 원문, corrected: 안전장치를 거친 첨삭 글, scores: grammar/structure/content,
     facts: 프로그램이 확인한 '이 글이 이미 한 것' (suggest_guard.facts_text),
     mistakes: 프로그램이 센 '실제로 고친 실수 종류' (mistakes.mistakes_text, 2026-11-27)"""
@@ -168,7 +180,8 @@ def build_suggestion_messages(essay: str, corrected: str, scores: dict, grade: i
         suggestion_level_rules(grade),
         'Return only JSON: {"suggestions": [...]}',
     ])
-    user = (f"Student essay:\n{essay}\n\n"
+    user = (f"{topic_text(topic) + chr(10) + chr(10) if topic else ''}"
+            f"Student essay:\n{essay}\n\n"
             f"The same essay with only the errors fixed (the student sees these fixes in red):\n{corrected}\n\n"
             f"Scores given: Grammar {scores['grammar']}/5, Structure {scores['structure']}/5, "
             f"Content {scores['content']}/10.")
@@ -202,3 +215,32 @@ def build_retry_messages(sentences: list[str]) -> list[dict]:
     numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(sentences, 1))
     return [{"role": "system", "content": RETRY_RULES + '\n\nReturn only JSON: {"sentences": [...]}'},
             {"role": "user", "content": f"Sentences ({len(sentences)}):\n{numbered}"}]
+
+
+# ---- 입장 판정 (2026-11-30, 12-01 바꿈) ----
+# 서론과 결론의 입장이 엇갈리면 고치지 않고 개선 제안으로 알려 준다 (사용자 결정).
+# 첨삭에서 고치게 하면 모델이 어느 쪽에 맞출지 잘못 골라 아이의 맞는 결론을 뒤집었다.
+# 모든 글을 생각 모드로 판정하면 편당 40초(많은 날 4시간)라서, 글자 규칙에 걸린 글만 이 프롬프트로 다시 본다.
+SIDE_RULES = """You check one student essay. The student states an opinion near the beginning and again at the end.
+A simple word check found that these two sentences use different side words (agree / disagree).
+Decide whether they really take DIFFERENT sides, by reading what each sentence agrees or disagrees WITH.
+  "same"      - both sentences support the same position. Different words can still mean the same side:
+                "I agree that AI will help people" and "I disagree that AI will attack people" are the same side.
+                Also "same" if one of them is about someone else's opinion ("they disagree", "I respect the agree team").
+  "different" - the student clearly takes one side at the beginning and the opposite side at the end
+                (e.g., "I agree with the motion that X" ... "In conclusion, I disagree with the motion that X").
+  "unclear"   - you cannot tell.
+Answer "different" only when you are sure. Use the rest of the essay only to understand what each sentence refers to."""
+
+
+class SideOutput(BaseModel):
+    verdict: str = Field(description='"same", "different", or "unclear"')
+    reason: str = Field(description="one short sentence")
+
+
+def build_side_messages(essay: str, first: str, last: str, motion: str | None = None) -> list[dict]:
+    """입장 검사 2단계 (programs/essay/stance.py): 글자 규칙에 걸린 두 문장이 정말 다른 쪽인지"""
+    head = f"Motion: {motion}\n\n" if motion else ""
+    return [{"role": "system", "content": SIDE_RULES + '\n\nReturn only JSON: {"verdict": ..., "reason": ...}'},
+            {"role": "user", "content": f"{head}Beginning opinion sentence: {first}\n"
+                                        f"Ending opinion sentence: {last}\n\nStudent essay:\n{essay}"}]

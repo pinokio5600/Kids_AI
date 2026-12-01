@@ -63,8 +63,11 @@ _SUG_CAPITAL_ANY = re.compile(r"capital", re.I)
 # "a real example ...", "an example of a specific discovery ..." (famous·news는 글 내용에 흔해서 넣지 않았다)
 _SUG_REAL_WORLD = re.compile(r"\breal\b(?!-life| life)|\bexamples? of (?:a |an |one )?(?:specific |real )?"
                              r"(?:discover(?:y|ies)|scientists?|inventors?|inventions?|technolog(?:y|ies)|medicines?|winners?)\b", re.I)
-# 문법·철자·문장부호 제안 (1개까지만 남긴다)
-_SUG_GRAMMAR = re.compile(r"spell|verb|tense|subject|agree|plural|singular|capital|comma|period|punctuat|article|"
+# 입장 확인 제안 (2026-11-30): 모델이 직접 쓴 것은 지운다. 입장이 맞는 글에도 붙었다 (72편 중 4편).
+# 입장 판정 호출이 분명히 다를 때만 정해진 문장을 넣는다 (grade.py side_mismatch)
+_SUG_SIDE = re.compile(r"\bcheck (?:your|which) side\b|\bwhich side\b|\bsame side\b", re.I)
+# 문법·철자·문장부호 제안 (1개까지만 남긴다). "agree"가 아니라 "agreement"(주어-동사 일치): 입장 확인 제안이 걸렸다
+_SUG_GRAMMAR = re.compile(r"spell|verb|tense|subject|agreement|plural|singular|capital|comma|period|punctuat|article|"
                           r"'a'|'the'|preposition|apostrophe|missing word|grammar|noun|fragment|complete sentence|run-on", re.I)
 # 대문자 제안: "Use capital letters at the beginning of every sentence." (대문자 실수가 없는 글 9편에 붙었다)
 # 고유명사 대문자 제안은 남긴다 ("the international energy agency"처럼 실제 실수가 있었다)
@@ -133,6 +136,9 @@ def filter_suggestions(essay: str, suggestions: list[str],
     types = mistake_types(essay, corrected) if corrected is not None else None
     kept, dropped = [], []
     for s in suggestions:
+        if _SUG_SIDE.search(s):
+            dropped.append((s, "모델이 쓴 입장 확인 (입장 판정 호출로만 넣는다)"))
+            continue
         if _SUG_SINGLE_FIX.search(s) and not _SUG_RULE.search(s):
             dropped.append((s, "단어 하나 고치기 (빨간 글씨와 겹침)"))
             continue

@@ -1,4 +1,5 @@
 """에세이 첨삭·채점: 모델 호출 -> 점수 보정 -> 아이용 HTML 생성."""
+import os
 import re
 
 from fastapi import HTTPException
@@ -8,10 +9,12 @@ from core.llm import DEFAULT_MODEL, NUM_CTX, ollama_chat
 from programs.essay.clean import hide_korean_lines, restore_korean_lines, strip_scaffolding
 from programs.essay.guard import SENTENCE_RULES, RevertedEdit, guard
 from programs.essay.mistakes import mistake_types, mistakes_text
-from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, SuggestionOutput, build_messages,
-                                   build_retry_messages, build_suggestion_messages, suggestion_band)
+from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, SideOutput, SuggestionOutput,
+                                   build_messages, build_retry_messages, build_side_messages,
+                                   build_suggestion_messages, suggestion_band)
 from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
+from programs.essay.stance import lexical_conflict
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import fix_terms
 
@@ -86,6 +89,36 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
     return new_corrected, new_reverted, log
 
 
+_MOTION_IN_TOPIC = re.compile(r'Motion: "(.+?)"')
+SIDE_MESSAGE = ("Check your side: your first opinion sentence and your conclusion do not say the same thing "
+                "about the motion.")
+
+
+async def side_mismatch(essay: str, topic: str | None, model: str) -> str | None:
+    """서론과 결론의 입장이 엇갈리면 개선 제안 한 문장 (2026-11-30 사용자 결정: 고치지 않고 알려 준다).
+    1단계 글자 규칙(stance.py)에 걸린 글만 2단계로 생각 모드가 뜻을 읽고 판정한다 (2026-12-01 사용자 결정).
+    지난 일주일 1374편 중 6편이 걸렸다 (하루 0~2편, 편당 40초 안팎)"""
+    if os.getenv("ESSAY_SIDE_CHECK") != "1":
+        return None
+    hit = lexical_conflict(essay)
+    if not hit:
+        return None
+    m = _MOTION_IN_TOPIC.search(topic or "")
+    payload = {
+        "model": model,
+        "messages": build_side_messages(essay, hit[0], hit[1], m.group(1) if m else None),
+        "stream": False,
+        "think": True,
+        "format": SideOutput.model_json_schema(),
+        "options": {"num_ctx": NUM_CTX, "temperature": 0, "seed": 0},
+    }
+    try:
+        out = SideOutput.model_validate_json(await ollama_chat(payload, timeout=300))
+    except (HTTPException, ValidationError):
+        return None
+    return SIDE_MESSAGE if out.verdict.strip().lower() == "different" else None
+
+
 async def grade_essay(essay: str, topic: str | None = None, level_name: str | None = None,
                       model: str | None = None, think: bool = False, book: str | None = None) -> EssayResponse:
     """에세이를 첨삭(틀린 것만 고침)하고 채점해서 아이용 HTML과 함께 반환.
@@ -115,6 +148,9 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         raise HTTPException(status_code=502, detail=f"모델 응답 형식이 잘못됐습니다: {content[:500]}")
 
     model_out = out.corrected.strip()
+    # 모델이 줄바꿈을 글자 "\n"으로 쓰는 경우가 있다 (아이 화면에 \n이 그대로 보였다, 2026-11-30 평가 1/440)
+    if "\\n" in model_out and "\\n" not in model_text:
+        model_out = model_out.replace("\\n", "\n")
     # 줄 수가 달라 자리를 못 찾으면 한글 줄 없는 첨삭을 그대로 넘긴다 (안전장치가 한글 줄 삭제를 문장째 되돌린다)
     model_out = restore_korean_lines(model_out, hidden, model_text) or model_out
     corrected, reverted = guard(text, model_out)
@@ -134,7 +170,7 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         sug_payload = {
             "model": model,
             "messages": build_suggestion_messages(text, corrected, scores, us_grade, facts_text(text),
-                                                  mistakes_text(mistake_types(text, corrected))),
+                                                  mistakes_text(mistake_types(text, corrected)), topic),
             "stream": False,
             "think": False,
             "format": SuggestionOutput.model_json_schema(),
@@ -145,6 +181,10 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     except (HTTPException, ValidationError):
         pass
     suggestions, _ = filter_suggestions(text, raw, corrected)
+    # 입장이 서로 안 맞으면 첫 제안으로 알려 준다 (학년별 개수 제한에 잘리지 않게 맨 앞)
+    side = await side_mismatch(text, topic, model)
+    if side:
+        suggestions = [side] + suggestions
     suggestions = suggestions[:MAX_SUGGESTIONS[suggestion_band(us_grade)]]  # 학년별 개수 (낮은 레벨은 2개까지)
     return EssayResponse(
         html=render(text, corrected, None, rubric, grade, suggestions),

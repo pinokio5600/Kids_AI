@@ -36,6 +36,7 @@ from essay_export import batch_log  # noqa: E402
 
 from programs.essay import store  # noqa: E402
 from programs.essay.grade import grade_essay  # noqa: E402
+from programs.essay.topic import find_topic  # noqa: E402
 
 
 async def run(ids: list[int], dry_run: bool) -> int:
@@ -52,7 +53,8 @@ async def run(ids: list[int], dry_run: bool) -> int:
     for n, r in enumerate(targets, 1):
         t = time.time()
         try:
-            res = await grade_essay(r["writing"], None, r["level"], book=r["book"])
+            topic = find_topic(conn, r["item_id"], r["unit_id"], r["wdate"], r["hw_title"], r["book"])
+            res = await grade_essay(r["writing"], topic, r["level"], book=r["book"])
         except Exception as e:
             log(f"[{n}/{len(targets)}] id={r['id']} 실패: {type(e).__name__}: {str(e)[:200]}")
             continue

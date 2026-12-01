@@ -24,11 +24,11 @@ data/                 아이들 데이터 (git 제외, 아래 참고)
 
 ## 사용 모델
 
-**모델을 바꾸면 이 표부터 고친다.** (마지막 수정: 2026-11-27)
+**모델을 바꾸면 이 표부터 고친다.** (마지막 수정: 2026-12-01)
 
 | 용도 | 모델 | 어디서 정하나 | 비고 |
 |---|---|---|---|
-| 에세이 첨삭·채점 (API `/essay`, 새벽 2시 배치) | Ollama `qwen3.5:9b-mtp-q4_K_M` (4bit, MTP) | `.env` `DEFAULT_MODEL` | temperature 0, seed 0, thinking 끔, `NUM_CTX` 16384. 한 편에 호출 2번: 첨삭·채점 → 개선 제안 (2026-11-26부터). 제안은 '다음 글을 더 잘 쓰는 법' 중심, 프로그램이 센 실수 종류를 넣음 (2026-11-27) |
+| 에세이 첨삭·채점 (API `/essay`, 새벽 2시 배치) | Ollama `qwen3.5:9b-mtp-q4_K_M` (4bit, MTP) | `.env` `DEFAULT_MODEL` | temperature 0, seed 0, thinking 끔, `NUM_CTX` 16384. 한 편에 호출 2번: 첨삭·채점 → 개선 제안 (2026-11-26부터). 제안은 '다음 글을 더 잘 쓰는 법' 중심, 프로그램이 센 실수 종류를 넣음 (2026-11-27). 되돌린 문장이 있으면 재첨삭 1번, 입장 검사에 걸린 글은 thinking 켠 판정 1번 더 (2026-12-01, `ESSAY_SIDE_CHECK`) |
 | 문법 교정 `/grammar`, 대화 `/chat` | 위와 같음 | `.env` `DEFAULT_MODEL` | 요청에 `model`을 넣으면 그 모델 사용 |
 | 포트폴리오 받아쓰기 (STT) | faster-whisper `large-v3` | `.env` `STT_MODEL` (기본 large-v3), `STT_DEVICE` (기본 cuda) | 첫 요청 때 불러옴 |
 | 디베이트 화자 분리 (개발 중) | pyannote.audio 4.1.1 `pyannote/speaker-diarization-community-1` | 코드 | `.venv-debate`, 처음 한 번 `.env` `HF_TOKEN`으로 받음. 이후 서버 캐시에서 실행 |
@@ -102,6 +102,19 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   (안전장치·재첨삭 뒤, 2026-11-30). 철자 틀린 단어만 바꾸고 Prize를 넣지는 않는다 ("novel centered" -> "Nobel centered").
   novel/noble은 원래 뜻으로도 써서 Prize·centered·laureate 앞에서만 고친다. 11/28 노벨 교재 글 193편 중 45편에 틀린 철자 140곳.
   모델은 같은 실수를 글마다 다르게 고쳤다 (6번 다 놔둔 글, "Novle" -> "a Novel")
+- `guard.py` 입장 뒤집기: agree ↔ disagree, harm ↔ good 같은 찬반 낱말의 순서가 원문과 달라진 문장은 되돌린다 (2026-11-30).
+  주제를 넣었더니 모델이 아이의 결론을 이유에 맞춰 반대로 고친 글이 나왔다. 저장된 결과 2040편에서 91문장이 새로 되돌려짐
+- 주제 찾기 (`topic.py`, `.env` `ESSAY_TOPIC=1`일 때만, 2026-11-30): DB에 주제 칸이 없어서, 숙제 안내문의 THBT 문장 ->
+  같은 숙제 글들 -> 같은 교재 단원 7일 안 글들에서 가장 많이 나온 주제 문장(motion)을 찾아 첨삭·제안 호출에 넘긴다.
+  못 찾으면 뉴스 교재 이름을 Subject로. 11/28 220편 중 219편, 11/30 73편 중 71편에서 찾음
+  철자가 비슷해도 부정어 개수나 harm/good 순서가 다르면 다른 주제로 묶는다 (12/1 한 반에서 반대 주제가 뽑혔던 문제).
+  2026-12-01부터 배치에서 켬 (`ESSAY_SIDE_CHECK=1`과 함께). 12/1 배치 91편 비교(가리고 판정): 첨삭 지금 32 : 주제 43
+  (비슷 70), 제안 10 : 12 (비슷 64), 속도 같음
+- 입장 검사 (`stance.py` + `grade.py` `side_mismatch`, `.env` `ESSAY_SIDE_CHECK=1`일 때만, 2026-12-01): 서론과 결론의 입장이
+  엇갈리면 고치지 않고 개선 제안 맨 앞에 "Check your side: ..."로 알려 준다. 1단계 글자 규칙(I agree / I disagree 첫 문장과
+  마지막 문장이 다름)에 걸린 글만 2단계로 생각 모드가 뜻을 읽고 판정한다. 지난 일주일 1374편 중 6편이 걸렸고(하루 0~2편),
+  편당 11~77초. 주제를 같이 넣으면 6편 모두 맞게 판정 (3편 알림, 낱말만 달랐던 3편은 알림 안 함). 주제 없이 판정하면
+  주제 문장을 잘못 옮겨 쓴 글 1편을 틀려서 `ESSAY_TOPIC=1`과 함께 켠다. 모든 글을 생각 모드로 보면 많은 날 4시간이라 안 한다
 - 다시 첨삭해서 덮어쓰기 (`scripts/essay_redo.py --date YYYY-MM-DD [--dry-run]`): 코드가 나아졌을 때 그날 배치 결과를 갱신.
   첨삭자가 시스템 계정이고 첨삭본이 읽어 둔 그대로일 때만 쓴다 (`store.resave`). 기존 첨삭본은 `data/essay/backups/`에 백업
 - 채점 기준·레벨별 학년: `rubric.py`

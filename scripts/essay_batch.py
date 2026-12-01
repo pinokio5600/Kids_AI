@@ -33,6 +33,7 @@ load_dotenv(ROOT / ".env")
 
 from programs.essay import store  # noqa: E402
 from programs.essay.grade import grade_essay  # noqa: E402
+from programs.essay.topic import find_topic  # noqa: E402
 
 LOCK_FILE = ROOT / "data" / ".essay_batch.lock"
 MAX_CONSECUTIVE_FAILS = 5  # 연속으로 실패하면 Ollama·DB 문제로 보고 멈춘다
@@ -52,7 +53,9 @@ async def run(limit: int, ids: list[int], dry_run: bool) -> int:
     for n, row in enumerate(rows, 1):
         t = time.time()
         try:
-            res = await grade_essay(row.essay, row.topic, row.level_name, book=row.book)
+            # 주제: 같은 숙제·교재 단원 글들에서 찾는다 (programs/essay/topic.py). 못 찾으면 모델이 글에서 추측
+            topic = row.topic or find_topic(conn, row.item_id, row.unit_id, row.wdate, row.hw_title, row.book)
+            res = await grade_essay(row.essay, topic, row.level_name, book=row.book)
         except Exception as e:  # 한 편 실패가 배치 전체를 멈추지 않게
             fail += 1
             streak += 1
