@@ -79,6 +79,9 @@ class Revert(unittest.TestCase):
                          "To keep science growing, we should not chase the prize to keep science growing.",
                          "added_words")
         self.assertEqual(out.count("keep science growing"), 1)
+        # 기능어를 끼워 넣어도 같은 구절 ("to remain in scientific development")
+        self.check("To keep science growing, we should not chase the prize.",
+                   "To keep science growing, we should not chase the prize to keep the science growing.", "added_words")
 
     def test_new_clause_added(self):
         self.check("Students do not understand the homework.",

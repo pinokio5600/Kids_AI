@@ -393,17 +393,17 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     o_seq: dict[int, list] = {}
     for k, w in enumerate(o_norm):
         o_seq.setdefault(sent[k], []).append(w)
-    # 원문 문장에 있던 구절(내용어 2개 이상 든 3단어)을 단어 3개 이상 새로 넣으며 다시 써서 두 번이 됨
-    # ("... aspire to the Nobel Prize to remain scientific development"). 고친 단어 수가 비슷한 교정
-    # ("patient" -> "patients", "FQuntum" -> "quantum")은 보지 않는다
+    # 원문 문장에 있던 구절(내용어 3개)을 단어 3개 이상 새로 넣으며 다시 써서 두 번이 됨
+    # ("... aspire to the Nobel Prize to remain scientific development"). 기능어는 빼고 비교한다:
+    # 모델이 "to remain in scientific development"처럼 in을 끼워 넣어도 같은 구절이다.
+    # 고친 단어 수가 비슷한 교정("patient" -> "patients", "FQuntum" -> "quantum")은 보지 않는다
     for (_, i1, i2, j1, j2), s in zip(ops, owner):
         if (j2 - j1) - (i2 - i1) < 3:
             continue
-        o_join = "".join(w.lower() for w in o_seq.get(s, []) if w[:1].isalnum())
-        c_all = [w.lower() for w in c_seq.get(s, []) if w[:1].isalnum()]
-        for g in _ngrams([w.lower() for w in cw[j1:j2] if w[:1].isalnum()]):
-            if sum(w not in _FUNCTION for w in g) >= 2 and \
-                    _ngrams(c_all).count(g) > o_join.count("".join(g)) >= 1:
+        o_join = "".join(_content(o_seq.get(s, [])))
+        c_grams = _ngrams(_content(c_seq.get(s, [])))
+        for g in _ngrams(_content(cw[j1:j2])):
+            if c_grams.count(g) > o_join.count("".join(g)) >= 1:
                 why_by_sent.setdefault(s, set()).add("added_words")
                 break
     for s in {sent[min(i1, len(sent) - 1)] for _, i1, _, _, _ in ops}:

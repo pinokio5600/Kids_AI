@@ -141,6 +141,9 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
 - 디베이트 용어 POI (2026-12-02): "poi"가 흔한 단어 목록에 있어서 이름 보호 규칙이 못 지켰다 ("searching POI" -> "points").
   대문자로 쓴 POI/POIs를 지우거나 다른 말로 바꾸면 자리와 상관없이(줄 맨 앞 "POI: ..."도) 되돌린다 (`guard.py` `DEBATE_TERMS`).
   선생님 첨삭 데이터 58,000편 중 332편에 나온다. PM, LO 같은 다른 약어는 이미 이름 규칙이 지킨다
+- 중복 구절 검사는 내용어끼리 비교한다 (2026-12-02): 모델이 "to remain in scientific development"처럼 기능어를 끼워 넣어
+  빠져나갔다. 12/2 배치 중 새 코드로 결과가 달라지는 16편을 `essay_redo.py`로 다시 저장 (사용자 결정, 1편은 다시 돌린
+  결과가 더 어색해서 제외). 덮어쓰기 전 첨삭본은 `data/essay/backups/redo_20261202_135716.json`
 - 회귀 테스트 (`tests/`, 2026-12-02): `.venv/bin/python -m unittest discover tests` (1초 안, 라이브러리 추가 없음).
   `test_guard.py`는 되돌려야 할 첨삭(Revert)과 그대로 둬야 할 맞는 교정(Pass, 예전에 규칙이 잘못 걸렸던 것)을,
   `test_punct.py`는 문장부호 교정을 본다. 예문은 실제 학생 글이 아니라 같은 실수를 재현한 문장이다.
