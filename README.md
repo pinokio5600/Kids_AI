@@ -132,6 +132,15 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   문장부호 앞 공백. 평가 결과 1511편 중 44편이 바뀌었고 모두 맞는 교정이었다
   12/2 배치 91편을 새 코드로 다시 돌려 확인: 위 문제들은 모두 막혔다. 같은 설정(temperature 0, seed 0)이어도 GPU에서 두 작업을
   같이 돌리면 모델 출력이 글마다 조금씩 달라진다 (91편 중 20편)
+- 안전장치 오탐 줄이기 (2026-12-02): 재첨삭이 같은 교정을 되풀이해 같은 규칙에 다시 걸리던 문장들. 부정어 오타를 고친 것
+  ("mot fair" -> "not fair", 첨삭 쪽에 부정어가 늘었을 때만), 활용·띄어쓰기·숫자 교정("worried" -> "worry",
+  "can not" -> "cannot", "5" -> "five")은 새 단어로 세지 않는다. 지난 커밋 대비 평가 결과·모델 출력 1459쌍에서 새로 통과
+  22문장(대부분 맞는 교정. 한 곳에 새 단어 1개는 원래 허용이라 "same" -> "different" 같은 바꾸기는 여전히 통과), 새로 막힘 0.
+  재첨삭 지시문에 "doesn't harm than good" -> "doesn't do more harm than good" 예시 (`prompt.py` `RETRY_RULES`):
+  재첨삭 대상 77문장에서 살린 문장 35 -> 39, 잃은 문장 0. 이 계열은 7개 중 2개만 고쳐지고 나머지는 원문으로 남는다
+- 디베이트 용어 POI (2026-12-02): "poi"가 흔한 단어 목록에 있어서 이름 보호 규칙이 못 지켰다 ("searching POI" -> "points").
+  대문자로 쓴 POI/POIs를 지우거나 다른 말로 바꾸면 자리와 상관없이(줄 맨 앞 "POI: ..."도) 되돌린다 (`guard.py` `DEBATE_TERMS`).
+  선생님 첨삭 데이터 58,000편 중 332편에 나온다. PM, LO 같은 다른 약어는 이미 이름 규칙이 지킨다
 - 회귀 테스트 (`tests/`, 2026-12-02): `.venv/bin/python -m unittest discover tests` (1초 안, 라이브러리 추가 없음).
   `test_guard.py`는 되돌려야 할 첨삭(Revert)과 그대로 둬야 할 맞는 교정(Pass, 예전에 규칙이 잘못 걸렸던 것)을,
   `test_punct.py`는 문장부호 교정을 본다. 예문은 실제 학생 글이 아니라 같은 실수를 재현한 문장이다.

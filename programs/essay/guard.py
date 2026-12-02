@@ -24,7 +24,8 @@
   - korean: 원문의 한글 문장(괄호 속 한글 번역 등, 한글 어절 3개 이상)을 지우거나 바꿈.
       2026-11-30 사용자 결정: 한글은 아이가 쓴 그대로 둔다.
       (2026-11-30 배치: 한글 번역을 지우고 그 뜻을 영어 문장에 옮기다 주장이 뒤집힌 글이 있었다)
-  - name: 문장 중간의 대문자 단어 중 흔한 단어(common_words.txt)가 아닌 것을 철자가 많이 다른 말로 바꾸거나 지움
+  - name: 문장 중간의 대문자 단어 중 흔한 단어(common_words.txt)가 아닌 것을 철자가 많이 다른 말로 바꾸거나 지움.
+      디베이트 용어 POI(Point of Information)는 흔한 단어 목록에 있어도, 줄 맨 앞이어도 지킨다 (2026-12-02)
       ("Gunham-do" -> "Dokdo", 사람 이름을 다른 이름으로, 이름 삭제). 철자 고치기(Japen -> Japan, GSP -> GPS)는 통과.
       문장째 되돌리는 이유: 모델이 "지우기 + 넣기" 두 덩어리로 바꾼 경우 하나만 되돌리면 글이 중복된다.
 수정 하나만 되돌리는 것 (같은 문장의 다른 교정은 살린다):
@@ -104,6 +105,14 @@ def _excl(w: str) -> bool:
     return lw.startswith("exclu") or lw.startswith("ex") and SequenceMatcher(None, lw[:6], "except").ratio() >= 0.7
 
 
+def _neg_typo(w: str) -> bool:
+    """부정어를 잘못 친 것 ("It is mot fair" -> "not"): 흔한 단어가 아니고 부정어와 한 글자만 다름.
+    원문 쪽에서만 센다. "now" -> "not" 같은 진짜 단어 바꾸기는 그대로 걸린다"""
+    lw = w.lower()
+    return len(lw) >= 3 and lw not in _COMMON and lw not in NEGATIONS and \
+        any(_close(lw, n) for n in ("not", "never", "cannot", "nothing", "nobody"))
+
+
 def _neg(words: list[str]) -> int:
     # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
     # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
@@ -117,13 +126,15 @@ EVALUATIVE = (_GOOD - {"well"}) | _BAD | {"important", "unimportant", "significa
 
 
 def _same_stem(a: str, b: str) -> bool:
-    """같은 말의 다른 꼴 (harm -> harmful, benefit -> beneficial, importance -> important)"""
+    """같은 말의 다른 꼴 (harm -> harmful, benefit -> beneficial, importance -> important, worried -> worry).
+    짧은 쪽에서 끝 3글자까지만 달라도 된다 ("important"와 "impossible"은 앞 4글자만 같아서 다른 말)"""
     n = 0
     for x, y in zip(a, b):
         if x != y:
             break
         n += 1
-    return n >= 4 or n == min(len(a), len(b)) >= 3
+    short = min(len(a), len(b))
+    return n >= 4 and n >= short - 3 or n == short >= 3
 
 
 _DET = {"the", "a", "an", "its", "their", "our", "his", "her", "any", "some"}
@@ -172,7 +183,9 @@ _FUNCTION = set("""a an the this that these those it its they them their he him 
 i me my mine to of in on at for with by from about as into onto than then so and or but if because when
 while is are was were be been being am do does did have has had will would can could should may might must
 not no also there here what which who whom whose how why where very too just more most much many some any
-all each other another one ones such own same up out over""".split())
+all each other another one ones such own same up out over""".split()) | {"cannot"}  # "can not" -> "cannot"
+DEBATE_TERMS = {"poi"}  # 대문자로 쓰면 고치지 않는 디베이트 용어 (흔한 단어 목록에 있어 이름 규칙이 못 지키는 것만)
+NUMBER_WORDS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten".split())}
 
 
 _COMMON = {w for w in (Path(__file__).with_name("common_words.txt").read_text(encoding="utf-8").split())
@@ -228,8 +241,11 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
     old, new = ow[i1:i2], cw[j1:j2]
     why = []
     # 덧붙이기: 원문 문장에 없던 내용어를 한 곳에 MAX_ADDED개 넘게, 또는 [ ] ( ) 설명을 새로 넣음
-    def is_new(w):  # 철자 고치기(cumputer -> computer), 띄어쓰기(hardwork -> hard work)는 새 내용이 아니다
-        return w not in o_words and not any(w in x or _close(w, x) for x in o_words if len(x) > 2)
+    def is_new(w):
+        """철자 고치기(cumputer -> computer), 띄어쓰기(hardwork -> hard work), 활용(worried -> worry),
+        숫자를 글자로(5 -> five)는 새 내용이 아니다"""
+        return w not in o_words and NUMBER_WORDS.get(w) not in o_words and \
+            not any(w in x or _close(w, x) or _same_stem(w, x) for x in o_words if len(x) > 2)
     added = [w for w in _content(new) if is_new(w)]
     # 한글 단어를 영어로 옮긴 것 (세월호 -> Sewol, 연합뉴스 -> Yonhap News)은 덧붙이기가 아니다:
     # 문장의 한글 단어 수만큼은 새 영어 단어로 치지 않는다
@@ -277,6 +293,13 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
     if lost:
         multi_sent = len({sent[k] for k in range(i1, i2)}) > 1
         why.append("korean" if len(lost) >= KOREAN_SENTENCE or multi_sent else "korean_word")
+    # 디베이트 용어 (POI = Point of Information): 흔한 단어 목록에 "poi"가 있어서 이름 규칙이 못 지킨다.
+    # 줄 맨 앞("POI: ...")에도 쓰니 자리와 상관없이, 대문자로 쓴 것을 지우거나 다른 말로 바꾸면 되돌린다 (2026-12-02)
+    def caps(x):  # "POI", "POIs"
+        return x.rstrip("s").isupper()
+    if any(caps(w) and w.lower().rstrip("s") in DEBATE_TERMS and  # POI -> POIs(복수)는 통과
+           not any(caps(x) and x.lower().rstrip("s") == w.lower().rstrip("s") for x in new) for w in old):
+        why.append("name")
     # 이름: 문장 중간의 대문자 단어 중 흔한 단어가 아닌 것을, 철자가 비슷하지 않은 말로 바꾸거나 지움
     # (괄호 안 과제 양식 "(Reason)", "[Job]"을 지우는 건 괜찮다)
     if not any(w in _TEMPLATE for w in old):
@@ -333,7 +356,10 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for _, i1, i2, j1, j2 in ops:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
-        delta[s] = delta.get(s, 0) + _neg(cw[j1:j2]) - _neg(ow[i1:i2])
+        d = _neg(cw[j1:j2]) - _neg(ow[i1:i2])
+        if d > 0:  # 늘어난 부정어가 원문의 부정어 오타를 고친 것이면 늘어난 게 아니다 ("mot fair" -> "not fair")
+            d -= min(d, sum(map(_neg_typo, ow[i1:i2])))
+        delta[s] = delta.get(s, 0) + d
         # 제외하는 말은 부정어와 따로 센다 ("except participants" -> "those who did not participate"도 뜻이 바뀐다)
         delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
         why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()),

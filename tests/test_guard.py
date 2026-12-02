@@ -31,6 +31,10 @@ class Revert(unittest.TestCase):
                          "Our topic is that a prize culture does more good to science.", "negation")
         self.assertIn("more than good", out)
 
+    def test_real_word_changed_to_not(self):
+        # 진짜 단어를 not으로 바꾸면 부정어 오타 고치기가 아니다
+        self.check("It is now fair to them.", "It is not fair to them.", "negation")
+
     def test_except_replaced(self):
         # "except the helpers" -> "to the helpers": 제외가 포함으로 바뀜 (2026-12-02)
         self.check("Giving a medal except the helpers ignores their effort.",
@@ -58,6 +62,12 @@ class Revert(unittest.TestCase):
                    "Our second argument is that putting people in danger for money is wrong.", "added_words")
         self.check("The government side said banning phones in class.",
                    "The government side said banning phones in class is necessary.", "added_words")
+
+    def test_debate_term_poi(self):
+        # POI(Point of Information)는 디베이트 용어라 바꾸거나 지우면 안 된다
+        self.check("I have searching POI, write reasonable argument.",
+                   "I have searched for points, written reasonable arguments.", "name")
+        self.check("POI: The action is always against the laws.", "Point: The action is always against the law.", "name")
 
     def test_significant_added(self):
         self.check("It is good because its benefit such as new medicine.",
@@ -102,6 +112,25 @@ class Pass(unittest.TestCase):
     def test_isnt_to_is_not(self):
         self.check("The prize isn't harm to us.", "The prize is not harmful to us.")
 
+    def test_negation_typo_fixed(self):
+        # 부정어 오타 고치기 (전에는 부정어가 늘었다고 되돌렸다)
+        self.check("It is mot fair to them.", "It is not fair to them.")
+
+    def test_other_typo_not_negation(self):
+        # 부정어와 상관없는 오타 고치기를 부정어 변화로 보면 안 된다
+        self.check("Noe allow me to explain the key words.", "Now, allow me to explain the key words.")
+        self.check("These passes are only fot the rich.", "These passes are only for the rich.")
+
+    def test_missing_verb_kept_negative(self):
+        self.check("I think this culture doesn't harm than good to science.",
+                   "I think this culture does not do more harm than good to science.")
+
+    # ---- 활용·숫자 교정은 새 단어가 아니다 ----
+    def test_inflection_and_numbers(self):
+        self.check("Then, we can not worried about that.", "Then, we cannot worry about that.")
+        self.check("There are only 5 parts of awards.", "There are only five parts of awards.")
+        self.check("Its belly is whires.", "Their bellies are white.")
+
     # ---- 평가하는 말의 철자·꼴 ----
     def test_evaluative_respelled(self):
         self.check("The prize is benefical for people.", "The prize is beneficial for people.")
@@ -145,6 +174,10 @@ class Pass(unittest.TestCase):
                    "The proposition side said that protection from data leaks is important.")
         self.check("We have told you that human rights and equality.",
                    "We have told you that human rights and equality are important.")
+
+    def test_debate_term_poi_kept(self):
+        self.check("Because they do many POI than opposition team.", "Because they make more POIs than the opposition team.")
+        self.check("poi is a food from Hawaii.", "Poi is a food from Hawaii.")
 
     def test_believe_in(self):
         # "believe that X." -> "believe in X."는 대부분 맞는 교정이라 막지 않는다

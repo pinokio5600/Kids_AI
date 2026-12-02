@@ -203,6 +203,9 @@ RETRY_RULES = f"""You fix English sentences written by a young student learning 
   Do not add any new noun, verb, adjective, or idea. Do not explain or complete the student's thought.
   You may add or change only small words (a, an, the, is, are, to, of, in, for, it, that, they ...).
 - Never add or remove "not", "no", "never", or other negative words.
+  If a negative sentence is missing a verb, add the missing small words and keep the negative word:
+  "X doesn't harm than good" -> "X doesn't do more harm than good",
+  "X does not more harm than good" -> "X does not do more harm than good".
 - If a part is too unclear to fix without guessing, leave that part exactly as written.
 - Return exactly one fixed sentence for each input sentence, in the same order."""
 
