@@ -1,0 +1,72 @@
+"""개선 제안 거르기(programs/essay/suggest_guard.py) 회귀 테스트 (2026-12-02 추가분).
+
+실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
+예문은 실제 학생 글이 아니라 같은 실수를 재현한 문장이다.
+"""
+import unittest
+
+from programs.essay.suggest_guard import filter_suggestions
+
+TWO_REASONS = ("I agree with the motion that students should not have homework.\n"
+               "The most important reason is that students need rest.\n"
+               "The next important reason is that they study a lot at school.\n"
+               "Therefore, students should not have homework.")
+
+
+class Dropped(unittest.TestCase):
+    def check(self, essay, suggestion, corrected=None):
+        kept, dropped = filter_suggestions(essay, [suggestion], corrected if corrected is not None else essay)
+        self.assertEqual(kept, [], f"안 지워짐: {suggestion}")
+
+    def test_criticizes_ai_inserted_phrase(self):
+        # 아이는 "donation"만 썼고 "making donations"는 AI 첨삭이 넣었다
+        self.check("We can use money for research and donation.",
+                   "Use exact words like 'donating' instead of general phrases like 'making donations'.",
+                   "We can use money for research and making donations.")
+
+    def test_change_ai_word(self):
+        # 아이가 쓴 "behave"를 AI가 "build"로 바꿨는데 그 'build'를 고치라고 함
+        self.check("If we behave that, it can help the town.",
+                   "Check that you use correct verb forms, such as changing 'build' to 'building'.",
+                   "If we build that, it can help the town.")
+
+    def test_more_reasons_in_two_reason_frame(self):
+        self.check(TWO_REASONS, "Write another reason about homework because you only have two.")
+
+    def test_do_not_start_with_first(self):
+        self.check("First, it helps. Second, it is fun.",
+                   "Try starting your sentences with different words instead of 'First' or 'Second'.")
+
+
+class Kept(unittest.TestCase):
+    def check(self, essay, suggestion, corrected=None, expected=None):
+        kept, dropped = filter_suggestions(essay, [suggestion], corrected if corrected is not None else essay)
+        self.assertEqual(kept, [expected or suggestion], f"지워짐: {dropped}")
+
+    def test_grammar_example_with_fixed_form(self):
+        # "changing 'X' to 'Y'"의 Y(고친 결과)는 AI가 넣은 말이어도 지목한 말이 아니다
+        self.check("It make people happy. It make me sad. It make us tired.",
+                   "Check subject-verb agreement, such as changing 'it make' to 'it makes'.",
+                   "It makes people happy. It makes me sad. It makes us tired.")
+
+    def test_recommends_correct_form(self):
+        self.check("The rule make people sad. It make me tired. This make us angry.",
+                   "Practice using 'makes' instead of 'make' when the subject is singular.",
+                   "The rule makes people sad. It makes me tired. This makes us angry.")
+
+    def test_child_word_respelled(self):
+        # 아이 단어의 철자만 고친 말은 아이가 쓴 말
+        self.check("Homework is benefical. Homework is benefical for us.",
+                   "Use more exact words instead of repeating 'beneficial' so often.",
+                   "Homework is beneficial. Homework is beneficial for us.")
+
+    def test_more_reasons_without_frame(self):
+        self.check("I like summer. It is warm.", "Add one more reason why you like summer.")
+
+    def test_reason_because_fixed(self):
+        self.check("I like summer. It is warm.", "Add a reason because summer is fun.",
+                   expected="Add a reason why summer is fun.")
+
+
+if __name__ == "__main__":
+    unittest.main()

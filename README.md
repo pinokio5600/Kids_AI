@@ -144,6 +144,13 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
 - 중복 구절 검사는 내용어끼리 비교한다 (2026-12-02): 모델이 "to remain in scientific development"처럼 기능어를 끼워 넣어
   빠져나갔다. 12/2 배치 중 새 코드로 결과가 달라지는 16편을 `essay_redo.py`로 다시 저장 (사용자 결정, 1편은 다시 돌린
   결과가 더 어색해서 제외). 덮어쓰기 전 첨삭본은 `data/essay/backups/redo_20261202_135716.json`
+- 개선 제안 거르기 추가 (`suggest_guard.py`, 2026-12-02): AI 첨삭이 넣은 말을 바꾸라는 제안("instead of 'making donations'",
+  아이는 'donation'만 씀), 이유 두 개 양식("The most important reason ... The next important reason")에 이유를 더 쓰라는 제안,
+  First/Second로 시작하지 말라는 제안을 지우고, "a reason because" -> "a reason why". 12/1·12/2 제안 433개 중 6개가 바뀌고
+  모두 문제 제안이었다. 예전 평가 결과 제안 6156개에서 지운 것 8개 (애매 1: 반복 지적이 AI가 고친 꼴을 인용).
+  제안 문제 비율(에이전트 판정, 433개): 이미 한 것 12%, 잘못 읽음 6%, 반대쪽 입장 3% 등 33%.
+  제안 지시문에 입장·이미 있는 것을 먼저 적게 하는 방법은 가린 비교 170편에서 새 62 : 지금 46(비슷 62), 이미 한 것 7% -> 2%로
+  줄었지만 반대쪽 입장 5% -> 6%, 막연함 6% -> 10%로 늘고 호출이 건당 +1.3초라 넣지 않았다 (사용자 결정)
 - 회귀 테스트 (`tests/`, 2026-12-02): `.venv/bin/python -m unittest discover tests` (1초 안, 라이브러리 추가 없음).
   `test_guard.py`는 되돌려야 할 첨삭(Revert)과 그대로 둬야 할 맞는 교정(Pass, 예전에 규칙이 잘못 걸렸던 것)을,
   `test_punct.py`는 문장부호 교정을 본다. 예문은 실제 학생 글이 아니라 같은 실수를 재현한 문장이다.

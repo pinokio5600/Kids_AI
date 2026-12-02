@@ -85,6 +85,15 @@ _SUG_RULE = re.compile(r"\b(?:when|because)\b", re.I)
 # "'however' or 'furthermore'"에서 however만 뺀다 (이유와 이유 사이에 however는 틀린 조언)
 _HOWEVER_EXAMPLE = re.compile(r"'however'\s*(?:,|or|and)\s*|\s*(?:,|or|and)\s*'however'", re.I)
 
+# 이유를 하나 더 쓰라는 제안 (2026-12-02): 디베이트 양식은 "The most important reason ... The next important reason ..."
+# 두 개가 정해진 틀이라, 이 틀을 쓴 글에는 틀린 요구다 ("Write another reason about homework because you only have two.")
+_SUG_MORE_REASONS = re.compile(r"\b(?:another|one more|a third|third|more)\s+reasons?\b", re.I)
+_TWO_REASON_FRAME = re.compile(r"\bthe most important reason\b[\s\S]*\bthe next important reason\b", re.I)
+# First/Second로 시작하지 말라는 제안: 이유를 나누는 정상 구조를 쓰지 말라는 틀린 조언 (2026-12-02)
+_SUG_NO_FIRST = re.compile(r"\b(?:start|begin)\w*\b.*['‘\"“](?:first|second|firstly|secondly)['’\"”]", re.I)
+# 제안이 인용한 말 (단어 또는 구절)
+_QUOTED_PHRASE = re.compile(r"['‘\"“]([A-Za-z][A-Za-z' -]{1,60}?)['’\"”](?![A-Za-z])")
+
 MIN_TRANSITIONS = 3  # 서로 다른 연결어를 이만큼 쓰면 연결어 제안을 지운다
 
 
@@ -129,6 +138,38 @@ def _bad_spelling_quote(essay: str, s: str) -> str:
     return ""
 
 
+# 바꾸라고 지목한 말: "instead of / rather than / avoid 'X'"는 뒤의 인용 모두, "change / replace 'X' to / with 'Y'"는 X만
+_AVOID_TARGET = re.compile(r"\b(?:instead of|rather than|avoid(?:ing)?)\b(.*)", re.I)
+_CHANGE_FROM = re.compile(r"\b(?:replac(?:e|ing)|chang(?:e|ing))\b[^'‘\"“]{0,40}(['‘\"“][^'’\"”]{1,60}['’\"”])", re.I)
+
+
+def _letters(t: str) -> str:
+    return re.sub(r"[^a-z]+", " ", t.lower()).strip()
+
+
+def _quotes_own_fix(essay: str, corrected: str, s: str) -> str:
+    """제안이 바꾸라고 지목한 말 중 AI 첨삭이 새로 넣은 것. 없으면 "".
+    ("Use exact words like 'donating' instead of general phrases like 'making donations'"의 'making donations':
+    아이는 'donation'만 썼고 'making'은 AI가 넣었다).
+    - 고친 결과 쪽("changing 'it make' to 'it makes'"의 'it makes')이나 맞는 꼴을 권하는 말은 지목한 말이 아니다
+    - 아이 단어의 철자만 고친 말("benefical" -> 'beneficial')은 아이가 쓴 말로 본다"""
+    targets = []
+    if m := _AVOID_TARGET.search(s):
+        targets += _QUOTED_PHRASE.findall(m.group(1))
+    targets += [t[1:-1] for t in _CHANGE_FROM.findall(s)]
+    e_words = set(_letters(essay).split())
+    e, c = f" {_letters(essay)} ", f" {_letters(corrected)} "
+    for q in targets:
+        q = _letters(q)
+        if not q or f" {q} " not in c or f" {q} " in e:
+            continue
+        new = [w for w in q.split() if w not in e_words
+               and not any(SequenceMatcher(None, w, x).ratio() >= 0.75 for x in e_words)]
+        if new:
+            return q
+    return ""
+
+
 def filter_suggestions(essay: str, suggestions: list[str],
                        corrected: str | None = None) -> tuple[list[str], list[tuple[str, str]]]:
     """-> (남길 제안, [(지운 제안, 이유)]). corrected를 주면 첨삭에 실제로 있는 실수 종류로도 거른다."""
@@ -138,6 +179,15 @@ def filter_suggestions(essay: str, suggestions: list[str],
     for s in suggestions:
         if _SUG_SIDE.search(s):
             dropped.append((s, "모델이 쓴 입장 확인 (입장 판정 호출로만 넣는다)"))
+            continue
+        if corrected is not None and (q := _quotes_own_fix(essay, corrected, s)):
+            dropped.append((s, f"AI 첨삭이 넣은 말 '{q}'을 지적"))
+            continue
+        if _SUG_MORE_REASONS.search(s) and _TWO_REASON_FRAME.search(essay):
+            dropped.append((s, "이유 두 개 양식에 이유를 더 쓰라고 함"))
+            continue
+        if _SUG_NO_FIRST.search(s):
+            dropped.append((s, "First/Second로 시작하지 말라고 함 (이유를 나누는 정상 구조)"))
             continue
         if _SUG_SINGLE_FIX.search(s) and not _SUG_RULE.search(s):
             dropped.append((s, "단어 하나 고치기 (빨간 글씨와 겹침)"))
@@ -185,7 +235,12 @@ def filter_suggestions(essay: str, suggestions: list[str],
                 continue
         kept.append(s)
     # (2026-11-27) 남은 게 없을 때 단어 고치기 제안을 되살리던 장치는 뺐다: 빨간 글씨와 겹치는 말은 안 올린다
-    return [strip_reason_number(strip_fix_example(x)) for x in kept], dropped
+    return [fix_wording(strip_reason_number(strip_fix_example(x))) for x in kept], dropped
+
+
+def fix_wording(s: str) -> str:
+    """제안 문장의 자주 나오는 영어 실수 (2026-12-02): "Add a reason because students need rest" -> "... reason why ..." """
+    return re.sub(r"\b(reasons?)\s+because\b", r"\1 why", s, flags=re.I)
 
 
 # 이유를 번호로 부르면 틀리기 쉽다 ("For your third point ..."인데 실제로는 첫 번째 이유). 프롬프트로 막아도 계속 써서 코드로 뺀다
