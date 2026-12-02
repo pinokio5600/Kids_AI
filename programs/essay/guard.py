@@ -6,12 +6,21 @@
       -> 주장이 뒤집힐 수 있다 ("I agree" -> "I disagree"는 되돌리고 "I don't agree" -> "I disagree"는 통과)
       "should not be able to be erased" -> "should be erased", "if we don't erase" -> don't 삭제
       어순 교정("be not erased" -> "not be erased"), "isn't" -> "is not"은 개수가 같아서 통과
+      제외하는 말(except, excluding) 개수도 따로 센다 ("award except participants" -> "award to participants")
+      비교 "than good/harm"이 문장에서 사라짐 ("does more than good" -> "does more good": harm을 넣어야 할 자리에서 than을 지움)
+      (2026-12-02 배치 검토)
   - added_words: 원문 문장에 없던 내용어(기능어·철자 고친 단어 제외)를 한 곳에 2개 이상 덧붙이거나, [ ] ( ) 설명을 넣음
       ("...was clear", "Claudia from The Baby-Sitters Club", "[to act violently]", "some may not be treated equally")
   - deleted_words: 문장에서 내용어가 3개 이상 아예 사라짐 (반복된 말 지우기·어순 바꾸기는 통과)
       ("And you can see every day!" 통째 삭제, 문장 끝 잘라 먹기)
   - added_words(절): 원문 문장에 없던 접속사(if, because, when ...)와 함께 3단어 이상 새 절을 붙임
       ("...not understand the homework" -> "... if they are tired")
+  - added_words(평가): 원문 문장에 없던 평가하는 말(important, significant, good, harmful ...)을 하나라도 넣음.
+      끊긴 문장을 채우며 입장을 지어낸다 ("... scientific progress" -> "... scientific progress is important",
+      아이는 해롭다는 쪽이었다. 2026-12-02 배치). 디베이트 틀 문장("Our first argument is that X.",
+      "The government side said X.", "We have told you that X.")에 "is/are important"만 붙인 것은 통과 (사용자 결정)
+  - added_words(중복): 원문 문장에 한 번 있던 3단어 이상 구절을 다시 넣어 두 번이 됨
+      ("To remain scientific development, we should ... Prize to remain scientific development.")
   - korean: 원문의 한글 문장(괄호 속 한글 번역 등, 한글 어절 3개 이상)을 지우거나 바꿈.
       2026-11-30 사용자 결정: 한글은 아이가 쓴 그대로 둔다.
       (2026-11-30 배치: 한글 번역을 지우고 그 뜻을 영어 문장에 옮기다 주장이 뒤집힌 글이 있었다)
@@ -88,10 +97,53 @@ def _polarity(words: list[str]) -> list[str]:
     return out
 
 
+def _excl(w: str) -> bool:
+    """제외하는 말 (2026-12-02): "Awarding an award except participants" -> "... to participants"로 뜻이 반대가 됐다.
+    "except" -> "excluding", 철자 고치기("exapt" -> "except", "excepted" -> "excluded")는 1 -> 1이라 통과"""
+    lw = w.lower()
+    return lw.startswith("exclu") or lw.startswith("ex") and SequenceMatcher(None, lw[:6], "except").ratio() >= 0.7
+
+
 def _neg(words: list[str]) -> int:
     # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
     # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
     return sum(w.lower() in NEGATIONS or w.lower().endswith("n't") or _against(w) for w in words)
+
+
+# 평가하는 말: 원문 문장에 없던 것을 넣으면 내용(입장)을 지어낸 것 (2026-12-02 배치 "... progress is important")
+EVALUATIVE = (_GOOD - {"well"}) | _BAD | {"important", "unimportant", "significant", "necessary", "unnecessary",
+                                         "essential", "valuable", "right", "wrong", "fair", "unfair", "great",
+                                         "terrible"}
+
+
+def _same_stem(a: str, b: str) -> bool:
+    """같은 말의 다른 꼴 (harm -> harmful, benefit -> beneficial, importance -> important)"""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n >= 4 or n == min(len(a), len(b)) >= 3
+
+
+_DET = {"the", "a", "an", "its", "their", "our", "his", "her", "any", "some"}
+
+
+def _than_pol(words: list[str]) -> int:
+    """"than (the) good/harm/benefits" 개수 (관사·소유격은 건너뛴다).
+    then을 than으로 잘못 쓴 것("And than the disadvantages ...")은 세지 않는다"""
+    n = 0
+    for k, w in enumerate(words):
+        if w == "than" and k > 0 and words[k - 1] not in ("and", "but", "so", ",", "."):
+            j = k + 1
+            while j < len(words) and words[j] in _DET:
+                j += 1
+            n += j < len(words) and _pol(words[j]) is not None
+    return n
+
+
+def _ngrams(words: list[str], n: int = 3) -> list[tuple]:
+    return [tuple(words[k:k + n]) for k in range(len(words) - n + 1)]
 
 
 def _sentence_ids(toks: list[tuple[str, int]], text: str) -> list[int]:
@@ -155,8 +207,23 @@ def _content(words) -> list[str]:
     return [w.lower() for w in words if w[:1].isalpha() and w.lower() not in _FUNCTION]
 
 
-def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words) -> list[str]:
-    """o_words / c_words: 이 수정이 속한 문장의 원문 / 첨삭 단어 집합 (소문자)"""
+# 디베이트 양식 문장: "X가 중요하다"는 뜻으로 쓰는 틀이라 끊긴 문장 끝에 "is/are important"를 붙여도 뜻이 안 바뀐다
+# ("Our first argument is that hands-on learning." -> "... learning is important.", 2026-12-02 사용자 결정).
+# 의견 문장("I think that X.", "I believe that X.")에서는 계속 막는다: 아이 입장과 반대가 된 글이 있었다
+_DEBATE_FRAME = re.compile(r"\b(?:argument|point|reason)s? (?:is|was) that\b"
+                           r"|\b(?:side|team|teams|government|opposition|proposition|speaker) "
+                           r"(?:said|says|argued|argues|claimed|claims|stated|states)\b"
+                           r"|\b(?:we|they) (?:have )?told you that\b")
+
+
+def _framed_important(sentence: str, new: list[str]) -> bool:
+    """디베이트 틀 문장에 "is important" / "are important"만 넣은 수정"""
+    return bool(_DEBATE_FRAME.search(sentence.lower())) and \
+        [w.lower() for w in new if w[:1].isalpha()] in (["is", "important"], ["are", "important"])
+
+
+def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence: str = "") -> list[str]:
+    """o_words / c_words: 이 수정이 속한 문장의 원문 / 첨삭 단어 집합 (소문자), o_sentence: 원문 문장"""
     ow, cw = [t for t, _ in o], [t for t, _ in c]
     old, new = ow[i1:i2], cw[j1:j2]
     why = []
@@ -177,7 +244,15 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words) -> list[st
         return any(x == w or x.startswith(w) or x.endswith(w) for x in o_words)
     new_clause = (len(new) - len(old) >= MIN_CLAUSE and added and
                   any(w.lower() in CLAUSE_CONJ and not conj_in_original(w.lower()) for w in new))
-    if len(added) > MAX_ADDED or new_clause or \
+    # 평가하는 말을 새로 넣음. 같은 말의 다른 꼴(harm -> harmful)과 철자 고치기는 통과:
+    # 철자는 조금 느슨하게 본다 ("nessessery" -> "necessary", "worth" -> "worse", "more bad" -> "worse")
+    def respelled(w, x):
+        return _same_stem(w, x) or SequenceMatcher(None, w, x).ratio() >= 0.6 or _pol(w) and _pol(w) == _pol(x)
+    new_eval = [w for w in _content(new) if w in EVALUATIVE and w not in o_words
+                and not any(respelled(w, x) for x in o_words if len(x) >= 2)]  # "bd" -> "bad"
+    if new_eval and _framed_important(o_sentence, new):
+        new_eval = []
+    if len(added) > MAX_ADDED or new_clause or new_eval or \
             any(w in ("[", "(") for w in new) and not any(w in ("[", "(") for w in old):
         why.append("added_words")
     # 지우기: 첨삭 문장에서 아예 사라진 내용어가 MAX_DELETED개 넘음 (반복된 말 지우기, 어순 바꾸기는 통과)
@@ -234,10 +309,14 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
 
     # 수정 덩어리마다: 속한 문장(시작 위치 기준), 문제 종류
     delta: dict[int, int] = {}
+    delta_ex: dict[int, int] = {}
     owner, op_why = [], []
     why_by_sent: dict[int, set] = {}
     oq, cq = set(_quote_tokens(o, original)), set(_quote_tokens(c, corrected))
     # 문장별 단어 집합: 원문은 문장 번호로, 첨삭은 같은 구간(equal)과 그 문장에 속한 수정 덩어리로
+    o_sent: dict[int, list] = {}  # 문장별 원문 단어 (디베이트 틀 문장 찾기용)
+    for k, w in enumerate(ow):
+        o_sent.setdefault(sent[k], []).append(w)
     o_words: dict[int, set] = {}
     for k, w in enumerate(ow):
         o_words.setdefault(sent[k], set()).add(w.lower())
@@ -255,7 +334,10 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
         delta[s] = delta.get(s, 0) + _neg(cw[j1:j2]) - _neg(ow[i1:i2])
-        why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()))
+        # 제외하는 말은 부정어와 따로 센다 ("except participants" -> "those who did not participate"도 뜻이 바뀐다)
+        delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
+        why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()),
+                          " ".join(o_sent.get(s, [])))
         op_why.append(why)
         if why:
             why_by_sent.setdefault(s, set()).update(why)
@@ -264,8 +346,8 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
             # 다른 이유에는 넓히지 않는다: "dr.skill"처럼 마침표로 잘린 문장까지 되돌려 옆 교정을 잃는다
             for t in {sent[min(x, len(sent) - 1)] for x in range(i1, max(i2, i1 + 1))}:
                 why_by_sent.setdefault(t, set()).add("korean")
-    for s, d in delta.items():
-        if d != 0:
+    for s in set(delta) | set(delta_ex):
+        if delta.get(s, 0) != 0 or delta_ex.get(s, 0) != 0:
             why_by_sent.setdefault(s, set()).add("negation")
     # 좋다/나쁘다 단어의 순서가 바뀜 ("more harm than good" -> "more good than harm",
     # "not only beneficial" -> "not only harmful"): 부정어 없이 주장이 뒤집힌다 (2026-11-30)
@@ -285,8 +367,27 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     o_seq: dict[int, list] = {}
     for k, w in enumerate(o_norm):
         o_seq.setdefault(sent[k], []).append(w)
+    # 원문 문장에 있던 구절(내용어 2개 이상 든 3단어)을 단어 3개 이상 새로 넣으며 다시 써서 두 번이 됨
+    # ("... aspire to the Nobel Prize to remain scientific development"). 고친 단어 수가 비슷한 교정
+    # ("patient" -> "patients", "FQuntum" -> "quantum")은 보지 않는다
+    for (_, i1, i2, j1, j2), s in zip(ops, owner):
+        if (j2 - j1) - (i2 - i1) < 3:
+            continue
+        o_join = "".join(w.lower() for w in o_seq.get(s, []) if w[:1].isalnum())
+        c_all = [w.lower() for w in c_seq.get(s, []) if w[:1].isalnum()]
+        for g in _ngrams([w.lower() for w in cw[j1:j2] if w[:1].isalnum()]):
+            if sum(w not in _FUNCTION for w in g) >= 2 and \
+                    _ngrams(c_all).count(g) > o_join.count("".join(g)) >= 1:
+                why_by_sent.setdefault(s, set()).add("added_words")
+                break
     for s in {sent[min(i1, len(sent) - 1)] for _, i1, _, _, _ in ops}:
-        if _polarity(o_seq.get(s, [])) != _polarity(c_seq.get(s, [])):
+        os_, cs_ = o_seq.get(s, []), c_seq.get(s, [])
+        if _polarity(os_) != _polarity(cs_):
+            why_by_sent.setdefault(s, set()).add("negation")
+        ol, cl = [w.lower() for w in os_], [w.lower() for w in cs_]
+        # 비교 "than good / than harm"이 문장에서 사라짐 ("does more than good" -> "does more good", 2026-12-02).
+        # 겹친 than 하나 지우기("more than harm than good" -> "more harm than good")는 하나가 남아서 통과
+        if _than_pol(ol) and not _than_pol(cl):
             why_by_sent.setdefault(s, set()).add("negation")
     # 한글 단어를 지우고 번역어를 문장의 다른 자리에 넣었으면 ("crisis of 세월호" -> "the Sewol crisis")
     # 지운 것만 되돌리면 "the Sewol crisis of 세월호"로 겹친다 -> 문장째 되돌린다

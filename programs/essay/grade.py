@@ -12,6 +12,7 @@ from programs.essay.mistakes import mistake_types, mistakes_text
 from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, SideOutput, SuggestionOutput,
                                    build_messages, build_retry_messages, build_side_messages,
                                    build_suggestion_messages, suggestion_band)
+from programs.essay.punct import fix_punct
 from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict
@@ -157,6 +158,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
     # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
     corrected = fix_terms(corrected, book)
+    # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
+    corrected = fix_punct(text, corrected)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)
     scores = clamp({**out.scores.model_dump(), "grammar": grammar_score(text, corrected)})
     total_score = total(scores)

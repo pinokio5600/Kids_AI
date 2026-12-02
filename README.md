@@ -118,6 +118,24 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   12-01 추가: "I think X does more harm than good" ... "X has more advantages than disadvantages"처럼 harm/good으로 밝힌
   입장도 1단계에서 비교한다. 지난주 1374편에서 4편 더 걸렸고(합계 10편) 4편 모두 맞게 판정 (알림 2, 같은 쪽 2)
 - 첨삭 화면 (`render.py`, 2026-12-01): 줄 끝에 넣은 마침표가 다음 줄 맨 앞에 혼자 찍히던 문제를 고쳤다
+- `guard.py` 뜻 바뀜 규칙 추가 (2026-12-02 배치 검토): "than good/harm" 비교가 사라진 문장("does more than good" ->
+  "does more good"), except/excluding 개수가 바뀐 문장("except participants" -> "to participants"), 평가하는 말
+  (important, significant, wrong ...)을 새로 넣어 끊긴 문장을 채운 것("... progress is important"), 원문 구절을 다시 넣어
+  두 번이 된 것은 문장째 되돌리고 재첨삭한다. 디베이트 틀 문장("Our first argument is that X.", "The government side
+  said X.", "We have told you that X.")에 "is/are important"만 붙인 것은 뜻이 안 바뀌어서 허용한다 (사용자 결정).
+  의견 문장("I think that X." -> "X is important")은 아이 입장과 반대가 된 글이 있어서 계속 막는다.
+  저장된 평가 결과 1511편에서 새로 걸린 문장 8개 (디베이트 틀 허용 전 16개). 다른 말을 대문자 고유명사로 바꾼 것("centered development" -> "Center for Development")을 막는 규칙도
+  넣어 봤지만 걸린 21개 중 절반이 제목을 맞게 고친 교정이라 뺐다. 디베이트 요약의 끊긴 문장("Our first argument is that X.")도 이제 "is important"를 붙이지 않는다
+- `punct.py` (2026-12-02): 안전장치·재첨삭·교재 용어 뒤 마지막에 문장부호·대소문자를 규칙으로 고친다 (모델 호출 없음).
+  짝이 어긋난 따옴표를 원문 따옴표로, 겹친 따옴표(`""`), 쉼표 뒤 대문자 접속어(", But" -> ", but"), 마침표 뒤 소문자
+  (". we" -> ". We", 약어·번호 목록 제외), 혼자 쓴 i(뒤에 동사가 올 때만), 줄 끝에 넣은 관사("people. The\nX-ray"),
+  문장부호 앞 공백. 평가 결과 1511편 중 44편이 바뀌었고 모두 맞는 교정이었다
+  12/2 배치 91편을 새 코드로 다시 돌려 확인: 위 문제들은 모두 막혔다. 같은 설정(temperature 0, seed 0)이어도 GPU에서 두 작업을
+  같이 돌리면 모델 출력이 글마다 조금씩 달라진다 (91편 중 20편)
+- 회귀 테스트 (`tests/`, 2026-12-02): `.venv/bin/python -m unittest discover tests` (1초 안, 라이브러리 추가 없음).
+  `test_guard.py`는 되돌려야 할 첨삭(Revert)과 그대로 둬야 할 맞는 교정(Pass, 예전에 규칙이 잘못 걸렸던 것)을,
+  `test_punct.py`는 문장부호 교정을 본다. 예문은 실제 학생 글이 아니라 같은 실수를 재현한 문장이다.
+  안전장치·문장부호 규칙을 고칠 때마다 돌리고, 새로 막은 실수와 잘못 걸렸던 교정은 양쪽에 예문으로 더한다
   (12/1 배치 91편 중 4편, 한 편은 7곳). 원문 줄바꿈을 넣은 마침표 뒤로 옮긴다. 첨삭 내용은 그대로, 보이는 위치만 바뀜
 - 다시 첨삭해서 덮어쓰기 (`scripts/essay_redo.py --date YYYY-MM-DD [--dry-run]`): 코드가 나아졌을 때 그날 배치 결과를 갱신.
   첨삭자가 시스템 계정이고 첨삭본이 읽어 둔 그대로일 때만 쓴다 (`store.resave`). 기존 첨삭본은 `data/essay/backups/`에 백업
