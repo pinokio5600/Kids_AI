@@ -31,6 +31,11 @@ class Revert(unittest.TestCase):
                          "Our topic is that a prize culture does more good to science.", "negation")
         self.assertIn("more than good", out)
 
+    def test_against_dropped(self):
+        # 반대 입장 against를 지우면 입장이 뒤집힌다
+        self.check("I am against homework for children.", "I am for homework for children.", "negation")
+        self.check("I against that the prize is bad.", "I agree that the prize is bad.", "negation")
+
     def test_real_word_changed_to_not(self):
         # 진짜 단어를 not으로 바꾸면 부정어 오타 고치기가 아니다
         self.check("It is now fair to them.", "It is not fair to them.", "negation")
@@ -114,6 +119,17 @@ class Pass(unittest.TestCase):
 
     def test_isnt_to_is_not(self):
         self.check("The prize isn't harm to us.", "The prize is not harmful to us.")
+
+    def test_against_to_disagree(self):
+        # "I against" -> "I disagree"는 같은 입장 (2026-12-03 배치: 되돌렸더니 재첨삭이 입장을 뒤집었다)
+        self.check("I against that the prize is bad.", "I disagree that the prize is bad.")
+        self.check("I'm strongly against this rule.", "I strongly disagree with this rule.")
+        self.check("I disagree this motion.", "I am against this motion.")
+
+    def test_against_as_preposition(self):
+        # 앞이 I/we가 아닌 against는 입장 단어가 아니다
+        self.check("We must protect animals from hunters.", "We must protect animals against hunters.")
+        self.check("Cheating is again the rules.", "Cheating is against the rules.")
 
     def test_negation_typo_fixed(self):
         # 부정어 오타 고치기 (전에는 부정어가 늘었다고 되돌렸다)

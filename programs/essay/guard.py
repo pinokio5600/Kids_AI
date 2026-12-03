@@ -113,6 +113,33 @@ def _neg_typo(w: str) -> bool:
         any(_close(lw, n) for n in ("not", "never", "cannot", "nothing", "nobody"))
 
 
+_ADV = {"strongly", "totally", "really", "completely", "also", "absolutely", "very", "so", "still"}
+
+
+def _stance_against(words: list[str], i: int, j: int) -> int:
+    """words[i:j] 안에서 내가/우리가 반대한다는 against 개수 ("I against", "I am strongly against", "we're against").
+    disagree와 같은 입장 단어로 센다 (2026-12-03 배치 id 10677545): 모델이 "I against that the prize is bad" ->
+    "I disagree that ..."로 맞게 고쳤는데 against는 안 세고 disagree만 세서 부정어가 늘었다고 되돌렸고,
+    재첨삭이 "I am against that Nobel Prize; it is bad"로 입장을 뒤집어 저장됐다.
+    앞이 I/we가 아닌 against("protect against", "is against the law")는 세지 않는다.
+    oppose는 세지 않는다: 아이들 철자(opposite, appose)와 팀 이름(the Opposition)에 맞는 교정이 걸렸다
+    (선생님 첨삭 58,434쌍으로 비교: against만 세면 새로 걸리는 문장 11, oppose까지 세면 42)"""
+    n = 0
+    for k in range(i, j):
+        lw = words[k].lower()
+        typo = len(lw) >= 6 and lw[0] == "a" and SequenceMatcher(None, lw, "against").ratio() >= 0.8  # againt, aginst
+        if lw != "against" and not typo:
+            continue
+        p = k - 1
+        while p >= 0 and words[p].lower() in _ADV:
+            p -= 1
+        w = words[p].lower() if p >= 0 else ""
+        if w in ("am", "are") and p >= 1:
+            w = words[p - 1].lower()
+        n += w in ("i", "we", "l", "i'm", "we're", "im")  # l: 아이들이 I를 l로 쓴다
+    return n
+
+
 def _neg(words: list[str]) -> int:
     # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
     # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
@@ -356,7 +383,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for _, i1, i2, j1, j2 in ops:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
-        d = _neg(cw[j1:j2]) - _neg(ow[i1:i2])
+        d = _neg(cw[j1:j2]) - _neg(ow[i1:i2]) + _stance_against(cw, j1, j2) - _stance_against(ow, i1, i2)
         if d > 0:  # 늘어난 부정어가 원문의 부정어 오타를 고친 것이면 늘어난 게 아니다 ("mot fair" -> "not fair")
             d -= min(d, sum(map(_neg_typo, ow[i1:i2])))
         delta[s] = delta.get(s, 0) + d
