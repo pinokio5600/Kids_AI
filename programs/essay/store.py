@@ -30,6 +30,8 @@ class PendingEssay:
 
 
 # 첨삭 대상: 학원에서 쓰던 "첨삭할 학생 뽑기" 쿼리를 배치용으로 다듬음
+#  - 등급(Eval)으로는 거르지 않는다: N/F로 먼저 채점된 글도 첨삭한다 (.NET Essay_AutoCorrect와 같음, 2026-12-03.
+#    예전엔 N/F를 뺐는데 .NET 프로시저에서 그 조건은 이미 주석 처리돼 있었다)
 #  - 에세이·뉴스 숙제 (HomeWorkKind 2 = 에세이, 3 = 뉴스. 뉴스는 글 없이 등급만 매기는 경우가 대부분), 글 있음, 첨삭본(ReWriting) 없음, 본사(FrCode=0), 재원생
 #  - 학생 이름(M_PerSon, M_Student) 조인은 뺌 (첨삭에 필요 없음)
 #  - 소속(M_SoSok)은 EXISTS로 바꿔서 소속이 여러 개인 학생의 글이 중복으로 나오지 않게 함
@@ -46,7 +48,6 @@ OUTER APPLY (SELECT TOP 1 BookName FROM P_Book bk WHERE bk.BookJaeGoListIdx = u.
 WHERE d.HomeWorkKind IN ('2', '3')  -- 2 = 에세이, 3 = 뉴스
   AND a.Writing <> ''
   AND (a.ReWriting IS NULL OR a.ReWriting = '')
-  AND ISNULL(a.Eval, '') NOT IN ('N', 'F')  -- 선생님이 먼저 N/F로 채점한 글은 제외 (.NET 자동첨삭과 같음)
   AND EXISTS (SELECT 1 FROM M_SoSok h JOIN O_Group g ON g.GroupIdx = h.GroupIdx
               WHERE h.MPIdx = a.MPIdx AND g.FrCode = 0)
   AND EXISTS (SELECT 1 FROM P_Class_BaeJung bj WHERE bj.MPIdx = a.MPIdx AND bj.Status = '1')
@@ -67,6 +68,8 @@ SQL_BY_ID = f"SELECT {_COLUMNS} {_PENDING_FROM} AND a.HomeWorkStudentIdx = ?"
 #   HomeWork_Eassy_Rewrite_Save    -> ReWriting, GPTCorrectYn, GptCorrectDt(오늘. 프로시저는 비어 있을 때만 넣었지만
 #                                     첨삭 대상 에세이 중 날짜가 이미 있는 글은 0건이라 단순화)
 #   HomeWork_Student_One_Tms_Save2 -> Eval, CorrectMpIdx(= 첨삭자), GPTCorrectYn
+#     Eval: 선생님이 먼저 매긴 A/B/C는 그대로 두고, 비어 있거나 N/F(늦게 낸 숙제)면 AI 등급으로 바꾼다
+#     (.NET essay_autoCorrect_A.aspx.cs와 같음, 2026-12-03)
 #     (EvlComment는 선생님 코멘트라 건드리지 않는다. 프로시저는 받은 값으로 덮어썼음)
 # 문장 하나라 원자적이고, WHERE에서 첨삭본이 아직 비어 있는지 확인하므로
 # 배치가 도는 사이에 선생님이 먼저 첨삭한 글은 덮어쓰지 않는다.
@@ -78,7 +81,7 @@ SYSTEM_MPIDX = 6951  # 시스템 계정 (GPT 첨삭도 이 id로 들어가 있�
 SQL_SAVE = """
 UPDATE HC_HomeWork_Student
 SET ReWriting = ?,
-    Eval = ?,
+    Eval = CASE WHEN ISNULL(Eval, '') IN ('A', 'B', 'C') THEN Eval ELSE ? END,
     CorrectMpIdx = ?,
     GPTCorrectYn = '1',
     GptCorrectDt = CONVERT(char(8), GETDATE(), 112)
