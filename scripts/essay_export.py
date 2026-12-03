@@ -3,6 +3,7 @@
 사용법 (저장소 루트에서):
   .venv/bin/python scripts/essay_export.py                 # 오늘 배치
   .venv/bin/python scripts/essay_export.py --date 2026-11-25
+  .venv/bin/python scripts/essay_export.py --log run.log --name 2026-12-03_수동   # 손으로 돌린 배치 (출력을 파일로 저장해 둔 것)
 
 대상 글 id와 점수는 그날 배치 로그(journalctl -u essay-batch)에서 읽는다.
 결과: data/essay/exports/<날짜>.html (브라우저로 열기. eval_essay.py compare와 같은 카드 모양:
@@ -26,11 +27,14 @@ from programs.essay import store  # noqa: E402
 LINE = re.compile(r"\[(\d+)/\d+\] id=(\d+) ([\d.]+)s (\S+) (\d+)/20(?: 되돌림 (\d+))?")
 
 
-def batch_log(day: dt.date) -> list[dict]:
-    nxt = day + dt.timedelta(days=1)
-    out = subprocess.run(["journalctl", "-u", "essay-batch.service", "--since", f"{day} 00:00",
-                          "--until", f"{nxt} 00:00", "--no-pager", "-o", "cat"],
-                         capture_output=True, text=True, check=True).stdout
+def batch_log(day: dt.date, log_file: str | None = None) -> list[dict]:
+    if log_file:  # 손으로 돌린 배치는 journalctl에 없다
+        out = Path(log_file).read_text(encoding="utf-8")
+    else:
+        nxt = day + dt.timedelta(days=1)
+        out = subprocess.run(["journalctl", "-u", "essay-batch.service", "--since", f"{day} 00:00",
+                              "--until", f"{nxt} 00:00", "--no-pager", "-o", "cat"],
+                             capture_output=True, text=True, check=True).stdout
     rows = []
     for line in out.splitlines():
         m = LINE.search(line)
@@ -43,11 +47,14 @@ def batch_log(day: dt.date) -> list[dict]:
 def main():
     p = argparse.ArgumentParser(description="에세이 배치 결과 HTML로 보기")
     p.add_argument("--date", default=str(dt.date.today()), help="배치 날짜 YYYY-MM-DD (기본 오늘)")
+    p.add_argument("--log", help="journalctl 대신 이 파일에서 배치 출력을 읽는다 (손으로 돌린 배치)")
+    p.add_argument("--name", help="결과 파일 이름 (기본: 날짜)")
     args = p.parse_args()
     day = dt.date.fromisoformat(args.date)
+    name = args.name or str(day)
 
     load_dotenv(ROOT / ".env")
-    logged = batch_log(day)
+    logged = batch_log(day, args.log)
     if not logged:
         sys.exit(f"{day} 배치 로그에 처리한 글이 없습니다.")
     conn = store.connect()
@@ -75,17 +82,17 @@ def main():
     <div><h4>AI 첨삭 (아이 화면)</h4><div class="box">{d.get('rewriting') or '(첨삭본 없음)'}</div></div>
   </div>
 </section>""")
-    out = out_dir / f"{day}.html"
-    out.write_text(f"""<!doctype html><meta charset="utf-8"><title>{day} 에세이 첨삭</title>
+    out = out_dir / f"{name}.html"
+    out.write_text(f"""<!doctype html><meta charset="utf-8"><title>{name} 에세이 첨삭</title>
 <style>body{{font-family:sans-serif;margin:20px}} .cols{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
 .box{{border:1px solid #ccc;padding:10px;font-size:14px;line-height:1.6;overflow-wrap:anywhere}} .pre{{white-space:pre-wrap}}
 .meta{{color:#555;font-size:13px}} section{{border-bottom:3px solid #eee;padding-bottom:20px;margin-bottom:20px}}</style>
-<h2>{day} 에세이 첨삭 배치 ({len(cards)}편)</h2>
+<h2>{name} 에세이 첨삭 배치 ({len(cards)}편)</h2>
 {''.join(cards)}""", encoding="utf-8")
     out.chmod(0o600)
 
     edited = sum(1 for d in db.values() if d["edited_by_teacher"])
-    print(f"{day}: {len(logged)}편 (DB에서 찾음 {len(db)}), 등급 {dict(sorted(grades.items()))}, "
+    print(f"{name}: {len(logged)}편 (DB에서 찾음 {len(db)}), 등급 {dict(sorted(grades.items()))}, "
           f"평균 {sum(scores) / len(scores):.1f}/20 (DB 기준), 배치 때 되돌림 있는 글 {sum(1 for r in logged if r['reverts'])}, "
           f"이후 선생님 수정 {edited}")
     print(f"저장: {out}")
