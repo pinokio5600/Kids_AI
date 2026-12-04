@@ -34,7 +34,7 @@ load_dotenv(ROOT / ".env")
 from essay_batch import LOCK_FILE, log  # noqa: E402
 from essay_export import batch_log  # noqa: E402
 
-from programs.essay import store  # noqa: E402
+from programs.essay import details, store  # noqa: E402
 from programs.essay.grade import grade_essay  # noqa: E402
 from programs.essay.topic import find_topic  # noqa: E402
 
@@ -61,11 +61,14 @@ async def run(ids: list[int], dry_run: bool) -> int:
         note = f" 되돌림 {len(res.reverted_edits)}" if res.reverted_edits else ""
         if res.retried:
             note += f" 재첨삭 {sum(x['kept'] for x in res.retried)}/{len(res.retried)}"
+        resaved = False
         if not dry_run:
             if store.resave(conn, r["id"], res.html, res.grade, r["rewriting"]):
                 ok += 1
+                resaved = True
             else:
                 note += " (그 사이 바뀌어서 저장 안 함)"
+        details.record(r["id"], res, "redo", resaved, dry_run)
         saved.append({"id": r["id"], "old_html": r["rewriting"], "old_eval": r["eval"],
                       "new_html": res.html, "new_grade": res.grade, "new_total": res.scores.total})
         backup.write_text(json.dumps(saved, ensure_ascii=False))  # 한 편마다 남긴다 (중간에 끊겨도 되돌릴 수 있게)

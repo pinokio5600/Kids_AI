@@ -31,7 +31,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(ROOT / ".env")
 
-from programs.essay import store  # noqa: E402
+from programs.essay import details, store  # noqa: E402
 from programs.essay.grade import grade_essay  # noqa: E402
 from programs.essay.topic import find_topic  # noqa: E402
 
@@ -68,13 +68,17 @@ async def run(limit: int, ids: list[int], dry_run: bool) -> int:
         note = f" 되돌림 {len(res.reverted_edits)}" if res.reverted_edits else ""
         if res.retried:  # 되돌린 문장 재첨삭: 살린 문장/보낸 문장 (programs/essay/grade.py retry_reverted)
             note += f" 재첨삭 {sum(r['kept'] for r in res.retried)}/{len(res.retried)}"
+        saved = False
         if dry_run:
             ok += 1
         elif store.save(conn, row.id, res.html, res.grade):
             ok += 1
+            saved = True
         else:
             skipped += 1
             note += " (그 사이 선생님이 수정해서 저장 안 함)"
+        # 되돌린 수정·재첨삭 내용은 data/essay/batch_details에 (journalctl에는 아이 글을 넣지 않는다)
+        details.record(row.id, res, "batch", saved, dry_run)
         log(f"[{n}/{len(rows)}] id={row.id} {time.time() - t:.1f}s {res.grade} {res.scores.total}/20{note}")
 
     log(f"끝: 성공 {ok}, 실패 {fail}, 건너뜀 {skipped}, {time.time() - started:.0f}초")

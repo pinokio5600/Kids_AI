@@ -40,6 +40,8 @@ class EssayResponse(BaseModel):
     model: str
     # 되돌린 문장을 엄격한 지시로 다시 고친 결과 (2026-11-30). kept=False면 다시 걸려서 원문을 뒀다
     retried: list[dict] = []
+    # 재첨삭 전 1차 첨삭에서 안전장치가 되돌린 수정 (reverted_edits는 재첨삭 뒤 최종). 배치 검토용 (programs/essay/details.py)
+    first_reverted: list[RevertedEdit] = []
 
 
 def _shouted(original: str, fixed: str) -> bool:
@@ -155,6 +157,7 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     # 줄 수가 달라 자리를 못 찾으면 한글 줄 없는 첨삭을 그대로 넘긴다 (안전장치가 한글 줄 삭제를 문장째 되돌린다)
     model_out = restore_korean_lines(model_out, hidden, model_text) or model_out
     corrected, reverted = guard(text, model_out)
+    first_reverted = reverted
     corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
     # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
     corrected = fix_terms(corrected, book)
@@ -200,4 +203,5 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         us_grade=us_grade,
         model=model,
         retried=retried,
+        first_reverted=first_reverted,
     )

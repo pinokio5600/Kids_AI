@@ -8,6 +8,8 @@
 대상 글 id와 점수는 그날 배치 로그(journalctl -u essay-batch)에서 읽는다.
 결과: data/essay/exports/<날짜>.html (브라우저로 열기. eval_essay.py compare와 같은 카드 모양:
 원문 / AI 첨삭 = DB에 저장된 HTML 그대로, 아이 화면과 같음)
+안전장치가 막은 수정과 재첨삭 내용은 data/essay/batch_details 기록이 있는 글만 카드 아래에 보인다
+(2026-12-04부터 배치·essay_redo가 남긴다. 그 전 배치는 essay_redo.py --dry-run으로 재현하면 dry-run 기록으로 보인다)
 """
 import argparse
 import datetime as dt
@@ -22,9 +24,45 @@ sys.path.insert(0, str(ROOT))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from programs.essay import store  # noqa: E402
+from programs.essay import details, store  # noqa: E402
 
-LINE = re.compile(r"\[(\d+)/\d+\] id=(\d+) ([\d.]+)s (\S+) (\d+)/20(?: 되돌림 (\d+))?")
+# 안전장치 이유 (programs/essay/guard.py)
+REASONS = {"negation": "주장 뒤집힘", "added_words": "내용 덧붙임", "deleted_words": "내용 삭제", "quote": "따옴표",
+           "name": "이름", "korean": "한글 문장", "korean_word": "한글 단어"}
+
+
+def _reasons(s: str) -> str:
+    return ", ".join(REASONS.get(x, x) for x in s.split(", "))
+
+
+def details_html(d: dict | None) -> str:
+    """안전장치가 막은 수정과 재첨삭 (data/essay/batch_details, programs/essay/details.py). 아무 일 없으면 빈 칸"""
+    if not d or not (d["first_reverted"] or d["retried"] or d["reverted"]):
+        return ""
+    e = html.escape
+    parts = []
+    if d["first_reverted"]:
+        rows = "".join(f"<tr><td>{e(_reasons(x['reason']))}</td><td>{e(x['original'])}</td>"
+                       f"<td class='bad'>{e(x['corrected'])}</td></tr>" for x in d["first_reverted"])
+        parts.append("<h4>1차 첨삭에서 안전장치가 막은 수정</h4><table><tr><th>이유</th><th>원문</th>"
+                     f"<th>모델이 고치려던 문장 (적용 안 됨)</th></tr>{rows}</table>")
+    if d["retried"]:
+        rows = "".join(f"<tr><td>{'살림' if x['kept'] else '버림 (원문 유지)'}</td><td>{e(x['original'])}</td>"
+                       f"<td>{e(x['retry'])}</td></tr>" for x in d["retried"])
+        parts.append("<h4>재첨삭</h4><table><tr><th>결과</th><th>보낸 문장</th><th>재첨삭 결과</th></tr>"
+                     f"{rows}</table>")
+    if d["reverted"] and d["reverted"] != d["first_reverted"]:
+        rows = "".join(f"<tr><td>{e(_reasons(x['reason']))}</td><td>{e(x['original'])}</td>"
+                       f"<td class='bad'>{e(x['corrected'])}</td></tr>" for x in d["reverted"])
+        parts.append("<h4>최종으로 되돌린 수정</h4><table><tr><th>이유</th><th>원문</th>"
+                     f"<th>모델이 고치려던 문장 (적용 안 됨)</th></tr>{rows}</table>")
+    src = {"batch": "배치", "redo": "다시 첨삭(essay_redo)"}.get(d["source"], d["source"])
+    note = " · <b>dry-run으로 재현한 기록 (DB 저장본과 다를 수 있음)</b>" if d["dry_run"] or not d["saved"] else ""
+    return f"""
+  <div class="guard"><p class="meta">안전장치 기록: {e(src)} {e(d['ts'])}{note}</p>{''.join(parts)}</div>"""
+
+
+LINE =re.compile(r"\[(\d+)/\d+\] id=(\d+) ([\d.]+)s (\S+) (\d+)/20(?: 되돌림 (\d+))?")
 
 
 def batch_log(day: dt.date, log_file: str | None = None) -> list[dict]:
@@ -62,6 +100,7 @@ def main():
 
     out_dir = ROOT / "data" / "essay" / "exports"
     out_dir.mkdir(parents=True, exist_ok=True)
+    det = details.load({r["id"] for r in logged})
     cards, scores, grades = [], [], {}
     for n, r in enumerate(logged, 1):
         d = db.get(r["id"], {})
@@ -80,13 +119,15 @@ def main():
   <div class="cols">
     <div><h4>원문</h4><div class="box pre">{html.escape(d.get('writing') or '')}</div></div>
     <div><h4>AI 첨삭 (아이 화면)</h4><div class="box">{d.get('rewriting') or '(첨삭본 없음)'}</div></div>
-  </div>
+  </div>{details_html(det.get(r['id']))}
 </section>""")
     out = out_dir / f"{name}.html"
     out.write_text(f"""<!doctype html><meta charset="utf-8"><title>{name} 에세이 첨삭</title>
 <style>body{{font-family:sans-serif;margin:20px}} .cols{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
 .box{{border:1px solid #ccc;padding:10px;font-size:14px;line-height:1.6;overflow-wrap:anywhere}} .pre{{white-space:pre-wrap}}
-.meta{{color:#555;font-size:13px}} section{{border-bottom:3px solid #eee;padding-bottom:20px;margin-bottom:20px}}</style>
+.meta{{color:#555;font-size:13px}} .guard{{margin-top:10px;background:#fffbea;border:1px solid #e8d98a;padding:8px}}
+.guard table{{border-collapse:collapse;width:100%;font-size:13px}} .guard td,.guard th{{border:1px solid #ddd;padding:4px 6px;vertical-align:top;text-align:left}}
+.guard h4{{margin:8px 0 4px}} .bad{{color:#a00}} section{{border-bottom:3px solid #eee;padding-bottom:20px;margin-bottom:20px}}</style>
 <h2>{name} 에세이 첨삭 배치 ({len(cards)}편)</h2>
 {''.join(cards)}""", encoding="utf-8")
     out.chmod(0o600)
