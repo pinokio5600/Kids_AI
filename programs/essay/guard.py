@@ -32,6 +32,10 @@
   - korean_word: 한글 단어를 영어로 바꾸거나 지움 ("in 티카 AT" -> "in Class AT", "호날두" -> "Ronaldo")
   - quote: 따로 떨어진 따옴표만 바꾸거나 넣고 뺌 ("..." -> '...', 닫는 따옴표 지움, 문장 앞에 ' 하나 끼워 넣기).
       소유격 아포스트로피(students')와 축약형(it's)은 따옴표로 보지 않는다.
+      그 줄에서 다른 수정이 짝 따옴표를 바꿨으면 그 수정도 되돌려 짝을 지킨다 (2026-12-07 배치:
+      motion,"X." -> motion that X.에서 닫는 따옴표만 남았다). 단어를 주고받은 수정이면 문장째.
+negation의 좋다/나쁘다 순서는 danger/dangers와 dangerous를 같은 말로 보고 다시 맞춰 본다
+  ("dangers online" -> "dangerous ... online"). 지키는 말(protect, safe, from ...)이 바뀌었으면 그대로 걸린다 (2026-12-07).
 2026-11-24 300편 비교 검토에서 실제로 나온 실수들이 기준이다.
 되돌린 내용은 reverted 목록으로 돌려줘서 선생님이 확인할 수 있게 한다.
 """
@@ -84,6 +88,31 @@ def _pol(w: str) -> str | None:
     """좋다(+) / 나쁘다(-) 단어"""
     lw = w.lower()
     return "+" if lw in _GOOD else "-" if lw in _BAD else None
+
+
+# danger/dangers <-> dangerous (2026-12-07 배치): "is children to dangers online" -> "are dangerous for children online"이
+# 좋다/나쁘다 순서가 바뀐 것([] -> [-])으로 걸렸다. danger를 _BAD에 넣으면 "protect kids from danger" -> "kids are
+# dangerous"(뜻 뒤집힘)와 danger 있는 문장에 harmful 덧붙이기가 통과해서, 걸린 문장을 풀어 줄 때만 좁게 쓴다 (_danger_same)
+_DANGER = {"danger", "dangers", "dangerous"}
+_PROTECT = {"from", "protect", "protects", "protected", "protecting", "protection", "safe", "safely", "safety", "safer",
+            "prevent", "prevents", "prevented", "avoid", "avoids", "avoided", "free", "reduce", "reduces", "reduced",
+            "without", "escape", "rescue", "save", "saves", "saved", "away", "out"}
+
+
+def _danger_same(os_: list[str], cs_: list[str], check=lambda a, b: True) -> bool:
+    """danger/dangers와 dangerous를 같은 말로 보면 좋다/나쁘다 순서가 같고 check(원문, 첨삭)도 통과하는가.
+    지키는 말(protect, safe, from ...)이 그대로이고, danger 계열을 빼고 본 좋다/나쁘다 순서도 같을 때만
+    (다른 평가 단어를 지우거나 넣은 것을 danger가 가리지 않게)"""
+    ol, cl = [w.lower() for w in os_], [w.lower() for w in cs_]
+    if not (set(ol) | set(cl)) & {"danger", "dangers"}:
+        return False
+    if sorted(w for w in ol if w in _PROTECT) != sorted(w for w in cl if w in _PROTECT):
+        return False
+    if _polarity([w for w in ol if w not in _DANGER]) != _polarity([w for w in cl if w not in _DANGER]):
+        return False
+    def norm(ws):
+        return ["dangerous" if w in _DANGER else w for w in ws]
+    return _polarity(norm(ol)) == _polarity(norm(cl)) and check(norm(ol), norm(cl))
 
 
 def _polarity(words: list[str]) -> list[str]:
@@ -221,6 +250,21 @@ COMMON_WORDS = _COMMON  # suggest_guard에서도 쓴다 (철자 제안 확인)
 _TEMPLATE = set("([<{")
 # 아포스트로피 없이 쓴 축약형 (Im -> I'm)
 _NO_APOS = {"im", "ive", "id", "ill", "youre", "theyre", "hes", "shes", "thats", "whats", "lets", "its"} | NEGATIONS
+
+
+def _qfam(t: str) -> str:
+    """따옴표 종류: 큰따옴표 / 작은따옴표"""
+    return '"' if t in '"“”' else "'"
+
+
+def _para_ids(toks: list[tuple[str, int]], text: str) -> list[int]:
+    """토큰마다 몇 번째 줄(문단)인지"""
+    ids, p = [], 0
+    for k, (t, pos) in enumerate(toks):
+        if k > 0 and "\n" in text[toks[k - 1][1] + len(toks[k - 1][0]):pos]:
+            p += 1
+        ids.append(p)
+    return ids
 
 
 def _quote_tokens(toks, text) -> list[int]:
@@ -435,12 +479,14 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
                 break
     for s in {sent[min(i1, len(sent) - 1)] for _, i1, _, _, _ in ops}:
         os_, cs_ = o_seq.get(s, []), c_seq.get(s, [])
-        if _polarity(os_) != _polarity(cs_):
+        if _polarity(os_) != _polarity(cs_) and not _danger_same(os_, cs_):
             why_by_sent.setdefault(s, set()).add("negation")
         ol, cl = [w.lower() for w in os_], [w.lower() for w in cs_]
         # 비교 "than good / than harm"이 문장에서 사라짐 ("does more than good" -> "does more good", 2026-12-02).
         # 겹친 than 하나 지우기("more than harm than good" -> "more harm than good")는 하나가 남아서 통과
-        if _than_pol(ol) and not _than_pol(cl):
+        # ("greater than the dangerous" -> "greater than the dangers"는 같은 말로 본다)
+        if _than_pol(ol) and not _than_pol(cl) and \
+                not _danger_same(os_, cs_, lambda a, b: _than_pol(b) >= _than_pol(a)):
             why_by_sent.setdefault(s, set()).add("negation")
     # 한글 단어를 지우고 번역어를 문장의 다른 자리에 넣었으면 ("crisis of 세월호" -> "the Sewol crisis")
     # 지운 것만 되돌리면 "the Sewol crisis of 세월호"로 겹친다 -> 문장째 되돌린다
@@ -449,6 +495,113 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
                 any(w[:1].isupper() and w != "I" and w.lower() not in o_words.get(s, ()) for w in cw[j1:j2]):
             why_by_sent[s].add("korean")
     bad_sent = {s for s, w in why_by_sent.items() if w & set(SENTENCE_RULES)}
+    # 따옴표 짝 (2026-12-07 배치): 닫는 따옴표만 지운 수정은 quote로 되돌렸는데, 여는 따옴표는 다른 단어와 함께
+    # 바뀌어 통과하면 (motion,"X." -> motion that X.) 짝 없는 따옴표 하나가 아이 화면에 남는다.
+    # quote로 되돌린 수정이 있는 줄에서, 살아 있는 수정들이 바꾼 따옴표 개수가 홀수면(짝이 깨짐) 그 수정들도 되돌린다.
+    # 짝을 맞춰 넣거나 뺀 것(짝수)은 그대로 둔다. 따옴표마다 결과에서 놓이는 줄로 센다
+    # (줄바꿈 앞에 넣은 닫는 따옴표 "Hunters.”\nFirst"는 원문에서 다음 줄 수정이지만 앞줄 따옴표다).
+    # 그 수정 하나만 되돌리되, 같은 문장의 다른 수정과 단어를 주고받았으면(어순 바꾸기가 두 덩어리로 나뉨) 문장째 되돌린다.
+    # 하나만 되돌리면 글이 겹치거나 아이 단어가 빠진다 ("we met first the computer’" -> "we first the computer’",
+    # "‘danger system’" -> "‘danger system'dangerous systems'")
+    para = _para_ids(o, original)
+    cpara = _para_ids(c, corrected)
+    cmap: list = [None] * len(c)  # 첨삭 토큰 -> 원문 줄 번호 (같은 구간으로, 없으면 첨삭에서 같은 줄의 가까운 토큰으로)
+    for op, i1, i2, j1, j2 in opcodes:
+        if op == "equal":
+            for x in range(i2 - i1):
+                cmap[j1 + x] = para[i1 + x]
+    for rng in (range(len(c)), range(len(c) - 1, -1, -1)):
+        last = None
+        for j in rng:
+            if cmap[j] is not None:
+                last = (cpara[j], cmap[j])
+            elif last and last[0] == cpara[j]:
+                cmap[j] = last[1]
+
+    def inner(toks, x):
+        """소유격·축약형 아포스트로피 (2025‘s, don‘t, 아이가 큰따옴표로 친 person"s): 따옴표 짝으로 세지 않는다.
+        붙여 쓴 따옴표("which is"There")는 센다"""
+        if x == 0 or x + 1 >= len(toks):
+            return False
+        (pt, pp), (t, pos), (nt, npos) = toks[x - 1], toks[x], toks[x + 1]
+        return pp + len(pt) == pos and pos + len(t) == npos and pt[-1:].isalnum() and \
+            nt.lower() in ("s", "t", "re", "ve", "ll", "d", "m")
+
+    oqp = {x for x in oq if not inner(o, x)}
+    cqp = {x for x in cq if not inner(c, x)}
+
+    def op_sents(i1, i2):
+        return {sent[min(x, len(sent) - 1)] for x in range(i1, max(i2, i1 + 1))}
+
+    def q_moves(n, fam=None):
+        """수정 n이 바꾼 따옴표: [(원문 줄, +1 넣음 / -1 뺌)]"""
+        _, i1, i2, j1, j2 = ops[n]
+        here = para[min(i1, len(para) - 1)] if i1 < i2 or i1 == 0 else para[i1 - 1]
+        out_ = [(para[x], -1) for x in range(i1, i2) if x in oqp and (fam is None or _qfam(ow[x]) == fam)]
+        out_ += [(cmap[x] if cmap[x] is not None else here, 1) for x in range(j1, j2)
+                 if x in cqp and (fam is None or _qfam(cw[x]) == fam)]
+        return out_
+
+    def quote_only(i1, i2, j1, j2):
+        return [ow[x].lower() for x in range(i1, i2) if x not in oq] == \
+            [cw[x].lower() for x in range(j1, j2) if x not in cq]
+
+    def reverting(n):
+        _, i1, i2, _, _ = ops[n]
+        return bool(op_sents(i1, i2) & bad_sent or op_why[n])
+
+    def words(seq):
+        return [w.lower() for w in seq if w[:1].isalnum()]
+
+    def moved(n):
+        """같은 문장의 다른 (살아 있는) 수정과 단어를 주고받았나 (철자 고친 것까지: computer/computers)"""
+        _, i1, i2, j1, j2 = ops[n]
+        a, b = words(ow[i1:i2]), words(cw[j1:j2])
+        for m, (_, k1, k2, l1, l2) in enumerate(ops):
+            if m == n or reverting(m) or not op_sents(k1, k2) & op_sents(i1, i2):
+                continue
+            ma, mb = words(ow[k1:k2]), words(cw[l1:l2])
+            if any(x == y or _close(x, y) for x in b for y in ma) or any(x == y or _close(x, y) for x in a for y in mb):
+                return True
+        return False
+
+    changed = True
+    while changed:
+        changed = False
+        # 안전장치가 따옴표만 바꾼 수정을 되돌린 줄만 본다. 따옴표가 바뀐 줄을 모두 보면 아이가 친 아포스트로피·따옴표
+        # 실수를 고친 것("children 's" -> "children's", "cant'" -> "can't", 빠진 닫는 따옴표 채우기)까지 되돌렸다
+        check = {p for n in range(len(ops)) if "quote" in op_why[n] for p, _ in q_moves(n)}
+        for fam in ('"', "'"):
+            net: dict[int, int] = {}
+            who: dict[int, list] = {}
+            for n in range(len(ops)):
+                if reverting(n):
+                    continue
+                for p, d in q_moves(n, fam):
+                    net[p] = net.get(p, 0) + d
+                    who.setdefault(p, []).append(n)
+            for p in sorted(check):
+                # 그 줄이 홀수면 그 줄 수정을, 앞뒤 줄까지 합쳐 홀수면 세 줄 수정을 (모델이 줄을 합치거나 나누면
+                # 따옴표가 어느 줄 것인지 흐려진다. 두 줄에 하나씩 깨지면 합친 수가 짝수라 줄 단위로도 본다)
+                if net.get(p, 0) % 2:
+                    rows = [p]
+                elif sum(net.get(q, 0) for q in (p - 1, p, p + 1)) % 2:
+                    rows = [p - 1, p, p + 1]
+                else:
+                    continue
+                for n in dict.fromkeys(n for q in rows for n in who.get(q, [])):
+                    if reverting(n):
+                        continue
+                    _, i1, i2, j1, j2 = ops[n]
+                    if quote_only(i1, i2, j1, j2) or not moved(n):
+                        op_why[n] = op_why[n] + ["quote"]
+                    else:
+                        bad_sent |= op_sents(i1, i2)
+                    for t in op_sents(i1, i2):
+                        why_by_sent.setdefault(t, set()).add("quote")
+                    changed = True
+            if changed:
+                break
     if not why_by_sent:
         return corrected, []
 
@@ -471,7 +624,15 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         touches = {sent[min(x, len(sent) - 1)] for x in range(i1, max(i2, i1 + 1))}
         if touches & bad_sent or why:
             old = span(o, original, i1, i2)
-            if old and not old[-1].isspace() and new[-1:].isspace():
+            # 여는 따옴표로 끝나면 원문처럼 붙여 둔다 (motion,"children -> motion," children 방지, 2026-12-07)
+            # 여는 따옴표인지: “ ‘는 여는 것, ”는 닫는 것, 곧은 따옴표는 그 줄에서 앞에 나온 같은 종류가 짝수 개면 여는 것
+            q = i2 - 1
+            opening = old[-1:] in _QUOTES and i2 < len(o) and o[i2][1] == o[q][1] + len(ow[q]) and q in oq and \
+                (ow[q] in "“‘" or ow[q] not in "”’" and
+                 sum(x < q and para[x] == para[q] and _qfam(ow[x]) == _qfam(ow[q]) for x in oqp) % 2 == 0)
+            # 원문에서 바로 뒤에 붙어 있던 따옴표 앞에도 공백을 넣지 않는다 ("and'Superposition' logic" -> "...Superposition ' logic" 방지)
+            glued_quote = i2 < len(o) and i2 in oq and o[i2][1] == o[i2 - 1][1] + len(ow[i2 - 1]) if i2 > 0 else False
+            if old and not old[-1].isspace() and new[-1:].isspace() and not opening and not glued_quote:
                 old += new[len(new.rstrip()):]
             # 되돌린 자리 앞 띄어쓰기는 원문을 따른다: 단어가 붙거나("speechis") 기호 앞에 공백이 생기지 않게
             if 0 < i1 < len(o) and not old:
@@ -487,9 +648,14 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
                 orig_space = original[o[i1][1] - 1:o[i1][1]].isspace()
                 prev = "".join(out)
                 if orig_space and prev and not prev[-1].isspace():
-                    old = " " + old
+                    # 원문의 공백 그대로 (줄바꿈이면 줄바꿈: "Hunters.\nFirrst"가 한 줄로 붙지 않게, 2026-12-07)
+                    old = original[o[i1 - 1][1] + len(o[i1 - 1][0]):o[i1][1]] + old
                 elif not orig_space and old and prev[-1:] == " " and prev.rstrip(" "):
                     out[:] = [prev.rstrip(" ")]  # 줄바꿈은 지우지 않는다
+                elif not orig_space and j1 == j2 and old[-1:].isspace() and prev[-1:].isspace() and prev.rstrip():
+                    # 줄 끝에서 지운 토큰을 되돌림 (smartphone."\n\n -> smartphones.\n\n): 원문에서 앞 토큰에 붙어 있었으니
+                    # 줄바꿈은 되돌린 토큰 뒤(old에 들어 있음)로 간다. 안 그러면 따옴표 하나가 빈 줄 뒤 따로 선다 (2026-12-07 배치)
+                    out[:] = [prev.rstrip()]
             out.append(old)
         else:
             out.append(new)

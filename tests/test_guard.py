@@ -93,6 +93,84 @@ class Revert(unittest.TestCase):
                    "Students do not understand the homework if they are tired.", "added_words")
 
 
+    def test_danger_same_word_does_not_hide_flips(self):
+        # danger/dangers = dangerous로 보는 건 걸린 문장을 풀 때만 (2026-12-07). 아래는 계속 막아야 한다
+        self.check("It brings more danger than good to children.", "It brings more good than danger to children.", "negation")
+        self.check("Phones protect kids from danger.", "Phones are dangerous for kids.", "negation")  # 지키는 말이 사라짐
+        self.check("Phones are dangerous for kids.", "Phones protect kids from danger.", "negation")
+        self.check("AI is dangerous.", "AI is not a danger.", "negation")
+        self.check("Phones bring danger to kids.", "Phones are harmful and bring danger to kids.", "added_words")
+        self.check("This saved my friend from danger, but I got a worse score.",
+                   "This saved my friend from danger, but I got a low score.", "negation")  # worse 삭제를 danger가 가리지 않게
+
+
+class QuoteAndSpacing(unittest.TestCase):
+    """되돌린 뒤 글 모양 (2026-12-07 배치)"""
+
+    def test_quote_pair_kept(self):
+        # 여는 따옴표는 "that"과 함께 바뀌어 통과하고 닫는 따옴표 삭제만 되돌려 짝 없는 따옴표가 남았다
+        out, reverted = guard('I agree with the motion,"kids should not have phone."\n\nThe first reason is time.',
+                              'I agree with the motion that kids should not have phones.\n\nThe first reason is time.')
+        self.assertEqual(out, 'I agree with the motion,"kids should not have phones."\n\nThe first reason is time.')
+        self.assertTrue(all(e.reason == "quote" for e in reverted))
+
+    def test_closing_quote_stays_on_its_line(self):
+        # 줄 끝에서 지운 닫는 따옴표를 되돌리면 빈 줄 뒤가 아니라 원래 자리로
+        out, _ = guard('She said "yes."\n\nThen we left.', 'She said "yes.\n\nThen we left.')
+        self.assertEqual(out, 'She said "yes."\n\nThen we left.')
+
+    def test_quote_pair_reorder_not_duplicated(self):
+        # 어순 바꾸기가 두 덩어리로 나뉜 문장은 문장째 되돌린다: 하나만 되돌리면 아이 단어(met)가 빠졌다
+        o = 'My topic is "AI". You can think ‘It was same then we met first the computer’. It is fun.'
+        out, _ = guard(o, "My topic is AI. You can think, 'It was the same then we first met computers. It is fun.")
+        self.assertIn("then we met first the computer’", out)
+        self.assertEqual(out.count("‘") + out.count("’"), 2)
+
+    def test_apostrophe_in_word_not_quote(self):
+        # 2025‘s -> 2025's는 아포스트로피 교정이라 따옴표 짝 때문에 되돌리지 않는다
+        out, _ = guard('2025‘s Person of the Year is "AI". It is new.', "2025's Person of the Year is AI. It is new.")
+        self.assertTrue(out.startswith("2025's"), out)
+        self.assertEqual(out.count('"'), 2, out)
+        # 아이가 아포스트로피를 큰따옴표로 친 것 (2026-12-05 배치)
+        out, _ = guard('That is the person"s will to find something new.', "That is the person's will to find something new.")
+        self.assertEqual(out, "That is the person's will to find something new.")
+
+    def test_glued_quote_still_counted(self):
+        # 붙여 쓴 따옴표(is"There)는 아포스트로피가 아니라 따옴표다
+        o = 'I give one argument which is"There are many cases". To elaborate, it is hard.'
+        out, _ = guard(o, "I give one argument, which is that there are many cases. To elaborate, it is hard.")
+        self.assertEqual(out.count('"'), 2, out)
+
+    def test_closing_quote_moved_before_newline(self):
+        # 닫는 따옴표를 줄바꿈 앞에 넣은 것("Hunters.”\nFirst")은 앞줄 따옴표로 센다: 짝이 맞으면 살린다
+        o = "I will talk about Demon Hunters.\nFirrst, I like Demon Hunters a lot."
+        out, _ = guard(o, "I will talk about “Demon Hunters.”\nFirst, I like “Demon Hunters” a lot.")
+        self.assertEqual(out.count("\n"), 1, out)  # 되돌릴 때 줄바꿈이 공백으로 바뀌지 않게
+        for line in out.split("\n"):
+            self.assertEqual((line.count("“") + line.count("”")) % 2, 0, out)
+
+    def test_glued_closing_quote_stays_glued(self):
+        o = "I like 'Entanglement' logic and'Superposition' logic. It is fun."
+        out, _ = guard(o, "I like 'Entanglement' logic and 'Superposition' logic. It is fun.")
+        self.assertNotIn("Superposition '", out)
+
+    def test_glued_opening_quote_stays_glued(self):
+        out, _ = guard('I give one argument which is"There are many cases". To elaborate, it is hard.',
+                       "I give one argument, which is that there are many cases. To elaborate, it is hard.")
+        self.assertNotIn('" there', out.lower())
+
+    def test_apostrophe_fixes_kept(self):
+        # 아이가 친 아포스트로피·따옴표 실수를 고친 것은 살린다 (따옴표만 되돌린 줄이 아니면 짝을 보지 않는다)
+        for o, c in [("I believe P.E. affects children 's growth.", "I believe P.E. affects children's growth."),
+                     ("It means we cant' achieve equality.", "It means we can't achieve equality.")]:
+            out, _ = guard(o, c)
+            self.assertEqual(out, c)
+
+    def test_quote_pair_both_removed_reverted(self):
+        out, _ = guard('I like the word "hope" a lot.', 'I like the word hope a lot.')
+        self.assertEqual(out, 'I like the word "hope" a lot.')
+
+
 class Pass(unittest.TestCase):
     def check(self, original, corrected):
         out, reverted = guard(original, corrected)
@@ -197,6 +275,14 @@ class Pass(unittest.TestCase):
     def test_debate_term_poi_kept(self):
         self.check("Because they do many POI than opposition team.", "Because they make more POIs than the opposition team.")
         self.check("poi is a food from Hawaii.", "Poi is a food from Hawaii.")
+
+    def test_danger_noun_to_adjective(self):
+        # dangers -> dangerous는 같은 말의 다른 꼴 (2026-12-07 배치에서 주장 뒤집힘으로 잘못 걸렸다)
+        self.check("The first reason is that phone is kids to dangers online.",
+                   "The first reason is that phones are dangerous for kids online.")
+        self.check("Phones can be a danger for kids.", "Phones can be dangerous for kids.")
+        self.check("Students can be dangerous in online place.", "Students can be in danger in online places.")
+        self.check("The benefits are greater than the dangerous.", "The benefits are greater than the dangers.")
 
     def test_believe_in(self):
         # "believe that X." -> "believe in X."는 대부분 맞는 교정이라 막지 않는다

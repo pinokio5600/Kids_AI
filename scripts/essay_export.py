@@ -4,6 +4,7 @@
   .venv/bin/python scripts/essay_export.py                 # 오늘 배치
   .venv/bin/python scripts/essay_export.py --date 2026-11-25
   .venv/bin/python scripts/essay_export.py --log run.log --name 2026-12-03_수동   # 손으로 돌린 배치 (출력을 파일로 저장해 둔 것)
+  .venv/bin/python scripts/essay_export.py --date 2026-12-05 --until 2026-12-07 --name 2026-12-07   # 여러 날을 한 파일로
 
 대상 글 id와 점수는 그날 배치 로그(journalctl -u essay-batch)에서 읽는다.
 결과: data/essay/exports/<날짜>.html (브라우저로 열기. eval_essay.py compare와 같은 카드 모양:
@@ -86,15 +87,22 @@ def main():
     p = argparse.ArgumentParser(description="에세이 배치 결과 HTML로 보기")
     p.add_argument("--date", default=str(dt.date.today()), help="배치 날짜 YYYY-MM-DD (기본 오늘)")
     p.add_argument("--log", help="journalctl 대신 이 파일에서 배치 출력을 읽는다 (손으로 돌린 배치)")
+    p.add_argument("--until", help="이 날짜까지 여러 날 배치를 한 파일로 합친다 (YYYY-MM-DD, --date부터)")
     p.add_argument("--name", help="결과 파일 이름 (기본: 날짜)")
     args = p.parse_args()
     day = dt.date.fromisoformat(args.date)
-    name = args.name or str(day)
+    last = dt.date.fromisoformat(args.until) if args.until else day
+    if args.until and args.log:
+        sys.exit("--until과 --log는 같이 쓸 수 없습니다.")
+    name = args.name or (str(day) if last == day else f"{day}_{last}")
 
     load_dotenv(ROOT / ".env")
-    logged = batch_log(day, args.log)
+    logged = []
+    for i in range((last - day).days + 1):
+        d = day + dt.timedelta(days=i)
+        logged += [{**r, "day": d} for r in batch_log(d, args.log)]
     if not logged:
-        sys.exit(f"{day} 배치 로그에 처리한 글이 없습니다.")
+        sys.exit(f"{day}~{last} 배치 로그에 처리한 글이 없습니다.")
     conn = store.connect()
     db = {r["id"]: r for r in store.fetch_results(conn, [r["id"] for r in logged])}
 
@@ -102,7 +110,11 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     det = details.load({r["id"] for r in logged})
     cards, scores, grades = [], [], {}
+    multi = last != day
     for n, r in enumerate(logged, 1):
+        if multi and (n == 1 or logged[n - 2]["day"] != r["day"]):
+            cnt = sum(1 for x in logged if x["day"] == r["day"])
+            cards.append(f'\n<h2 class="day">{r["day"]} 배치 ({cnt}편)</h2>')
         d = db.get(r["id"], {})
         edited = " · <b>이후 선생님 수정</b>" if d.get("edited_by_teacher") else ""
         reverts = f" · 배치 때 되돌림 {r['reverts']}" if r["reverts"] else ""
@@ -127,8 +139,8 @@ def main():
 .box{{border:1px solid #ccc;padding:10px;font-size:14px;line-height:1.6;overflow-wrap:anywhere}} .pre{{white-space:pre-wrap}}
 .meta{{color:#555;font-size:13px}} .guard{{margin-top:10px;background:#fffbea;border:1px solid #e8d98a;padding:8px}}
 .guard table{{border-collapse:collapse;width:100%;font-size:13px}} .guard td,.guard th{{border:1px solid #ddd;padding:4px 6px;vertical-align:top;text-align:left}}
-.guard h4{{margin:8px 0 4px}} .bad{{color:#a00}} section{{border-bottom:3px solid #eee;padding-bottom:20px;margin-bottom:20px}}</style>
-<h2>{name} 에세이 첨삭 배치 ({len(cards)}편)</h2>
+.guard h4{{margin:8px 0 4px}} h2.day{{background:#eef3fb;padding:6px 10px}} .bad{{color:#a00}} section{{border-bottom:3px solid #eee;padding-bottom:20px;margin-bottom:20px}}</style>
+<h2>{name if not multi else f"{day} ~ {last}"} 에세이 첨삭 배치 ({len(logged)}편)</h2>
 {''.join(cards)}""", encoding="utf-8")
     out.chmod(0o600)
 
