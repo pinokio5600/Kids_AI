@@ -294,7 +294,9 @@ def _content(words) -> list[str]:
 # 디베이트 양식 문장: "X가 중요하다"는 뜻으로 쓰는 틀이라 끊긴 문장 끝에 "is/are important"를 붙여도 뜻이 안 바뀐다
 # ("Our first argument is that hands-on learning." -> "... learning is important.", 2026-12-02 사용자 결정).
 # 의견 문장("I think that X.", "I believe that X.")에서는 계속 막는다: 아이 입장과 반대가 된 글이 있었다
-_DEBATE_FRAME = re.compile(r"\b(?:argument|point|reason)s? (?:is|was) that\b"
+# 에세이 양식 "The next important reason is that X."도 막는다 (2026-12-07 사용자 결정): 아이 자신의 이유라 끊긴 곳을
+# "is important"로 채우면 이유를 지어낸다. 스마트폰에 반대하는 글이 "reason is that smartphones are important."가 됐다
+_DEBATE_FRAME = re.compile(r"\b(?:argument|point)s? (?:is|was) that\b"
                            r"|\b(?:side|team|teams|government|opposition|proposition|speaker) "
                            r"(?:said|says|argued|argues|claimed|claims|stated|states)\b"
                            r"|\b(?:we|they) (?:have )?told you that\b")
@@ -306,8 +308,15 @@ def _framed_important(sentence: str, new: list[str]) -> bool:
         [w.lower() for w in new if w[:1].isalpha()] in (["is", "important"], ["are", "important"])
 
 
-def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence: str = "") -> list[str]:
-    """o_words / c_words: 이 수정이 속한 문장의 원문 / 첨삭 단어 집합 (소문자), o_sentence: 원문 문장"""
+_COPULA = {"is", "are", "was", "were", "be", "been", "being", "am", "isn't", "aren't", "wasn't", "weren't"}
+_PRED_ADV = {"very", "so", "really", "more", "most", "less", "least", "not", "too", "also", "quite", "much", "even",
+             "still", "always", "never", "extremely", "pretty"}
+
+
+def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence: str = "",
+                c_sentence: list[str] | None = None) -> list[str]:
+    """o_words / c_words: 이 수정이 속한 문장의 원문 / 첨삭 단어 집합 (소문자), o_sentence: 원문 문장,
+    c_sentence: 첨삭 문장 단어 (순서대로)"""
     ow, cw = [t for t, _ in o], [t for t, _ in c]
     old, new = ow[i1:i2], cw[j1:j2]
     why = []
@@ -335,8 +344,33 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
     # 철자는 조금 느슨하게 본다 ("nessessery" -> "necessary", "worth" -> "worse", "more bad" -> "worse")
     def respelled(w, x):
         return _same_stem(w, x) or SequenceMatcher(None, w, x).ratio() >= 0.6 or _pol(w) and _pol(w) == _pol(x)
-    new_eval = [w for w in _content(new) if w in EVALUATIVE and w not in o_words
-                and not any(respelled(w, x) for x in o_words if len(x) >= 2)]  # "bd" -> "bad"
+    # 원문 문장에 이미 있는 평가 단어라도 "is/are + 평가 단어" 서술어를 새로 만들면 지어낸 것이다 (2026-12-07):
+    # "The next important reason is that smartphone." -> "... smartphones are important."가 important가 이미 있어서 통과했다.
+    # 개수는 철자 고치기·같은 쪽 말까지 한 무리로 센다 ("imporyant" -> "important", "more good" -> "better",
+    # "she is danger" -> "she was dangerous"는 늘어난 게 아니다). 서술어 자리만 본다 ("the right to vote" 같은 명사는 통과)
+    o_list = [w.lower() for w in o_sentence.split()]
+    c_list = [w.lower() for w in c_sentence] if c_sentence is not None else None
+
+    def grew(w):
+        def same(x):
+            # 철자 기준은 respelled(0.6)보다 엄격하게: between이 better로 세어졌다
+            return bool(x == w or len(x) >= 2 and (_same_stem(w, x) or _close(w, x) or _pol(w) and _pol(w) == _pol(x)))
+        return sum(map(same, c_list)) > sum(map(same, o_list))
+
+    def predicate(w):
+        """첨삭에 넣은 w 앞이 be동사 (부사는 건너뛴다): are important / is more important / it's important"""
+        for k in range(j1, j2):
+            if cw[k].lower() != w:
+                continue
+            p = k - 1
+            while p >= 0 and cw[p].lower() in _PRED_ADV:
+                p -= 1
+            if p >= 0 and (cw[p].lower() in _COPULA or cw[p].lower().endswith(("'s", "’s"))):
+                return True
+        return False
+    new_eval = [w for w in _content(new) if w in EVALUATIVE and (
+        w not in o_words and not any(respelled(w, x) for x in o_words if len(x) >= 2)  # "bd" -> "bad"
+        or c_list is not None and w in o_words and predicate(w) and grew(w))]
     if new_eval and _framed_important(o_sentence, new):
         new_eval = []
     if len(added) > MAX_ADDED or new_clause or new_eval or \
@@ -434,7 +468,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         # 제외하는 말은 부정어와 따로 센다 ("except participants" -> "those who did not participate"도 뜻이 바뀐다)
         delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
         why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()),
-                          " ".join(o_sent.get(s, [])))
+                          " ".join(o_sent.get(s, [])), c_seq.get(s, []))
         op_why.append(why)
         if why:
             why_by_sent.setdefault(s, set()).update(why)

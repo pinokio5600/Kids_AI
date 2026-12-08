@@ -61,6 +61,14 @@ class Revert(unittest.TestCase):
         # 의견 문장은 디베이트 틀이 아니라서 계속 막는다
         self.check("I believe that stable leadership.", "I believe that stable leadership is important.", "added_words")
 
+    def test_important_added_to_reason_sentence(self):
+        # 에세이 "reason is that X." 틀은 디베이트 틀이 아니라 막는다 (2026-12-07): 반대하는 대상이 "중요하다"가 됐다
+        self.check("The next important reason is that smartphone.",
+                   "The next important reason is that smartphones are important.", "added_words")
+        # 문장에 이미 있는 평가 단어로 서술어를 새로 만들어도 막는다
+        self.check("It was a very important bag, so it was ruined.", "It was a very important bag, so it was important.",
+                   "added_words")
+
     def test_other_judgment_added_to_debate_frame(self):
         # 디베이트 틀이어도 important 말고 다른 판단(wrong, necessary)은 막는다
         self.check("Our second argument is that people in danger for money.",
@@ -282,6 +290,16 @@ class Pass(unittest.TestCase):
                    "The first reason is that phones are dangerous for kids online.")
         self.check("Phones can be a danger for kids.", "Phones can be dangerous for kids.")
         self.check("Students can be dangerous in online place.", "Students can be in danger in online places.")
+        # 이미 있는 평가 단어의 다른 꼴로 고친 것은 덧붙이기가 아니다
+        self.check("It was dangerous because she is danger.", "It was dangerous because she was dangerous.")
+
+    def test_existing_judgment_word_respelled_or_moved(self):
+        # 문장에 이미 있는 평가 단어: 철자 고치기·자리 옮기기는 늘어난 게 아니라 통과 (2026-12-07)
+        self.check("Having a dream is important, but making it happen is more imporyant.",
+                   "Having a dream is important, but making it happen is more important.")
+        self.check("Today I will talk about AI pets VS real pets: which one is better?",
+                   "Today, I will talk about which one is better between AI pets vs. real pets.")
+        self.check("They are good at sports and more good at studying.", "They are good at sports and better at studying.")
         self.check("The benefits are greater than the dangerous.", "The benefits are greater than the dangers.")
 
     def test_believe_in(self):
