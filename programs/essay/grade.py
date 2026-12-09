@@ -15,7 +15,7 @@ from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, Si
 from programs.essay.punct import fix_punct
 from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
-from programs.essay.stance import lexical_conflict
+from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import fix_terms
 
@@ -104,12 +104,17 @@ async def side_mismatch(essay: str, topic: str | None, model: str) -> str | None
     if os.getenv("ESSAY_SIDE_CHECK") != "1":
         return None
     hit = lexical_conflict(essay)
-    if not hit:
-        return None
     m = _MOTION_IN_TOPIC.search(topic or "")
+    motion = m.group(1) if m else None
+    if not hit:
+        # 반대한다면서 결론에 모의 주제를 그대로 쓴 글 (2026-12-09 추가: 2주 1064편 중 4편)
+        hit = restated_motion(essay, topic)
+        if not hit:
+            return None
+        motion = hit[2]
     payload = {
         "model": model,
-        "messages": build_side_messages(essay, hit[0], hit[1], m.group(1) if m else None),
+        "messages": build_side_messages(essay, hit[0], hit[1], motion),
         "stream": False,
         "think": True,
         "format": SideOutput.model_json_schema(),
