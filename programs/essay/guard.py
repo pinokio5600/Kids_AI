@@ -169,10 +169,44 @@ def _stance_against(words: list[str], i: int, j: int) -> int:
     return n
 
 
+def _is_neg(w: str) -> bool:
+    lw = w.lower()
+    return lw in NEGATIONS or lw.endswith("n't") or _against(w)
+
+
+# 부정어가 꾸미는 말을 찾을 때 건너뛰는 말 (조동사·be동사·관사·부사)
+_NEG_SKIP = {"be", "is", "are", "am", "was", "were", "been", "being", "do", "does", "did", "to", "a", "an", "the",
+             "any", "can", "could", "will", "would", "should", "must", "may", "might", "shall", "ever", "even",
+             "always", "only", "just", "yet", "too", "at", "all", "quite"} | _ADV
+_AUX = {"is", "are", "am", "was", "were", "be", "do", "does", "did", "can", "could", "will", "would", "should", "must",
+        "may", "might", "have", "has", "had"}
+_NEG_SELF = {"nothing", "nobody", "none", "nowhere", "neither", "nor"}  # 스스로 대상인 부정어
+
+
+def _neg_head(words: list[str], k: int) -> str | None:
+    """words[k] 부정어가 꾸미는 말: 뒤의 첫 낱말 (건너뛸 말·다른 부정어 빼고). disagree는 agree,
+    no one / nothing처럼 스스로 대상인 것은 그 말. 문장부호에 닿으면 None"""
+    w = words[k].lower()
+    if _against(w):
+        return "agree"
+    if w in _NEG_SELF:
+        return w
+    if w == "no" and k + 1 < len(words) and words[k + 1].lower() in ("one", "body", "thing", "where"):
+        return "no" + words[k + 1].lower()
+    for x in words[k + 1:]:
+        lx = x.lower()
+        if not lx[:1].isalnum():
+            return None
+        if lx in _NEG_SKIP or _is_neg(x):
+            continue
+        return lx
+    return None
+
+
 def _neg(words: list[str]) -> int:
     # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
     # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
-    return sum(w.lower() in NEGATIONS or w.lower().endswith("n't") or _against(w) for w in words)
+    return sum(map(_is_neg, words))
 
 
 # 평가하는 말: 원문 문장에 없던 것을 넣으면 내용(입장)을 지어낸 것 (2026-12-02 배치 "... progress is important")
@@ -480,6 +514,92 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for s in set(delta) | set(delta_ex):
         if delta.get(s, 0) != 0 or delta_ex.get(s, 0) != 0:
             why_by_sent.setdefault(s, set()).add("negation")
+    # 부정어가 다른 말로 옮겨 감 (2026-12-09 배치 id 10694136): 개수는 같은데
+    # "no one who birth no have ability" -> "no one who is not born has the ability".
+    # 재첨삭 지시(부정어를 넣거나 빼지 마라)를 지키려고 개수만 맞춰 엉뚱한 자리에 not을 넣었다.
+    # 같은 문장에서 지운 부정어와 넣은 부정어를 짝지어, 아래 중 하나도 아니면 걸린다:
+    #   (1) 자리가 같음: 앞에 있는 내용어 개수 (앞쪽 같은 구간, 그 수정 안) -> 뒤 낱말만 바꿔 씀
+    #       ("isn't to accord" -> "aren't in accord", "can't be a" -> "cannot become", "no have" -> "don't have")
+    #   (2) 꾸미는 말이 같음 (같은 수정 안 또는 사이에 아이 내용어가 없을 때): "I no can go" -> "I cannot go",
+    #       "don't agree" -> "disagree"
+    #   (3) 꾸미는 말이 상대 부정어 바로 뒤(내용어 4개 안)에 있고, 그 사이 원문에 절 경계(but, because, 쉼표 ...)가 없음
+    #       -> 아이가 엉뚱한 자리에 쓴 not을 제자리로 옮긴 것 ("why Trump doesn't stop" -> "why doesn't Trump stop",
+    #       "is not still" -> "is still not",
+    #       "that should not South Korea and Japan should normalize" -> "that South Korea and Japan should not normalize")
+    #       뒤 내용어가 같아도 된다 ("why shouldn't the immigrants have the right" ->
+    #       "why the immigrants shouldn't have the right")
+    #       단, 조동사·be동사를 두고 not만 내용어를 건너가면 안 된다 ("AI is not smart and people are smart")
+    # 같은 말이 두 번 나와도 절을 넘으면 걸린다 ("Phones are not good ... but books are good" -> "... books are not good"),
+    # 꾸미는 말이 없는 부정어(문장 끝 "not.")는 그런 것끼리만 짝짓는다
+    # ("Kids are not dangerous but phones are." -> "Kids are dangerous but phones are not.")
+    # 선생님 첨삭 58,434쌍 비교로 정했다 (꾸미는 말만 볼 때 새로 걸리는 문장 1376 -> 이 규칙 215, 모두 선생님이 다시 쓴 문장.
+    # 평가 1200편 모델 출력 0, 배치 1077편 아이 화면 6: 맞는 교정을 잃은 것 3)
+    def contentish(w):
+        lw = w.lower()
+        return w[:1].isalnum() and lw not in _FUNCTION and lw not in _NEG_SKIP and not _is_neg(w)
+
+    def near(words, k):  # 부정어 뒤 내용어 4개 (문장부호에서 멈춤)
+        out = []
+        for x in words[k + 1:]:
+            if not x[:1].isalnum() or len(out) == 4:
+                break
+            if contentish(x):
+                out.append(x.lower())
+        return out
+
+    def same(x, h):
+        return x == h or bool(x and h and (_close(x, h) or _same_stem(x, h)))
+
+    anchor, n = [], 0  # anchor[k]: 원문 k 앞, 같은 문장의 같은 구간(equal) 내용어 개수
+    eq = [False] * len(ow)
+    for op, i1, i2, _, _ in opcodes:
+        if op == "equal":
+            eq[i1:i2] = [True] * (i2 - i1)
+    for k, w in enumerate(ow):
+        if k and sent[k] != sent[k - 1]:
+            n = 0
+        anchor.append(n)
+        n += eq[k] and contentish(w)
+    anchor.append(n)
+    rem: dict[int, list] = {}
+    add: dict[int, list] = {}
+    for (_, i1, i2, j1, j2), s in zip(ops, owner):
+        a = anchor[i1]
+        rem.setdefault(s, []).extend((_neg_head(ow, k), (a, sum(map(contentish, ow[i1:k]))), near(ow, k), k)
+                                     for k in range(i1, i2) if _is_neg(ow[k]))
+        # 넣은 부정어의 원문 자리: 수정 안에서 같은 순번 ("student" -> "students don't"면 student 뒤)
+        add.setdefault(s, []).extend((_neg_head(cw, k), (a, sum(map(contentish, cw[j1:k]))), near(cw, k),
+                                      min(i1 + k - j1, i2)) for k in range(j1, j2) if _is_neg(cw[k]))
+    breaks = {"but", "because", "so", "while", "although", "though", "if", "when", "that", "which", "who", "or",
+              "whereas", "unless", "since", ",", ";", ":"}
+    for s in rem:
+        if not rem[s] or not add[s]:
+            continue  # 한쪽만 있으면 개수 검사가 맡는다
+        left = list(rem[s])
+        for h, pos, nb, at in add[s]:
+            def ok(r):
+                x, p, rn, k = r
+                if p == pos or p[0] == pos[0] and same(x, h):
+                    return True
+                crossed = ow[min(k, at):max(k, at)]
+                # 조동사·be동사를 제자리에 두고 not만 떠남 ("AI is not smart and people are smart" ->
+                # "AI is smart and people are not smart"): 다른 서술어로 옮긴 것
+                left_behind = k > 0 and eq[k - 1] and ow[k - 1].lower() in _AUX and \
+                    any(map(contentish, crossed))
+                # 문장 끝 생략 ("countries that do not have the G7" -> "countries that the G7 does not."):
+                # 넣은 부정어 뒤에 꾸미는 말이 없으면, 지운 부정어가 꾸미던 말(have)도 첨삭에서 빠졌을 때만 통과
+                # ("Dogs do not need charging like robots do." -> "Dogs need charging like robots do not."는
+                # need가 남아 걸린다)
+                gone = x is not None and not any(eq[j] for j in range(k + 1, len(ow))
+                                                 if ow[j].lower() == x and sent[j] == sent[k])
+                return (h is None and gone or any(same(x, y) for y in nb) or any(same(h, y) for y in rn) or
+                        bool(nb[:1]) and nb[0] in rn) \
+                    and not any(w.lower() in breaks for w in crossed) and not left_behind
+            m = next((i for i, r in enumerate(left) if ok(r)), None)
+            if m is None:
+                why_by_sent.setdefault(s, set()).add("negation")
+                break
+            left.pop(m)
     # 좋다/나쁘다 단어의 순서가 바뀜 ("more harm than good" -> "more good than harm",
     # "not only beneficial" -> "not only harmful"): 부정어 없이 주장이 뒤집힌다 (2026-11-30)
     # 철자 교정(한 단어 -> 비슷한 철자의 한 단어: "bed" -> "bad", "hatm" -> "harm", "harming" -> "harm")은

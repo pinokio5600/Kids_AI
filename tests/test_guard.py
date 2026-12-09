@@ -111,6 +111,21 @@ class Revert(unittest.TestCase):
         self.check("This saved my friend from danger, but I got a worse score.",
                    "This saved my friend from danger, but I got a low score.", "negation")  # worse 삭제를 danger가 가리지 않게
 
+    def test_negation_moved_to_other_word(self):
+        # 부정어 개수는 같은데 다른 말로 옮김 (2026-12-09 배치: 재첨삭이 개수만 맞춰 엉뚱한 자리에 not을 넣었다)
+        self.check("It matters because no one who birth no have ability.",
+                   "It matters because no one who is not born has the ability.", "negation")
+        # 다른 절·다른 서술어로 옮김 (예전에는 개수가 같아서 통과했다)
+        self.check("Kids are not dangerous but phones are.", "Kids are dangerous but phones are not.", "negation")
+        self.check("Phones are not good for kids but books are good.",
+                   "Phones are good for kids but books are not good.", "negation")
+        self.check("AI is not smart and people are smart.", "AI is smart and people are not smart.", "negation")
+        self.check("Dogs do not need charging like robots do.", "Dogs need charging like robots do not.", "negation")
+        self.check("Real pets need no food but AI pets need food.", "Real pets need food but AI pets need no food.",
+                   "negation")
+        self.check("Homework is not helpful for students who play games.",
+                   "Homework is helpful for students who do not play games.", "negation")
+
 
 class QuoteAndSpacing(unittest.TestCase):
     """되돌린 뒤 글 모양 (2026-12-07 배치)"""
@@ -216,6 +231,23 @@ class Pass(unittest.TestCase):
         # 앞이 I/we가 아닌 against는 입장 단어가 아니다
         self.check("We must protect animals from hunters.", "We must protect animals against hunters.")
         self.check("Cheating is again the rules.", "Cheating is against the rules.")
+
+    def test_negation_moved_to_right_place(self):
+        # 아이가 엉뚱한 자리에 쓴 부정어를 제자리로 옮긴 교정은 통과 (2026-12-09 부정어 자리 규칙)
+        self.check("I no have money.", "I don't have money.")
+        self.check("I no can go there.", "I cannot go there.")
+        self.check("There no is water.", "There is no water.")
+        self.check("Students not should use phones in class.", "Students should not use phones in class.")
+        self.check("Also, why president Trump doesn't stop this war?", "Also, why doesn't President Trump stop this war?")
+        self.check("First, the water is not still safe.", "First, the water is still not safe.")
+        self.check("Like women can't be a pope now.", "Like women cannot become pope now.")
+        self.check("We prove why shouldn't the immigrants have the right to vote.",
+                   "We prove why immigrants shouldn't have the right to vote.")
+        self.check("We believe that should not Korea and Japan should normalize their relationship.",
+                   "We believe that Korea and Japan should not normalize their relationship.")
+        self.check("Many student have no time to play.", "Many students don't have time to play.")
+        # 문장 끝 생략: 꾸미던 have가 빠졌다
+        self.check("The G20 has countries that do not have the G7.", "The G20 has countries that the G7 does not.")
 
     def test_negation_typo_fixed(self):
         # 부정어 오타 고치기 (전에는 부정어가 늘었다고 되돌렸다)
