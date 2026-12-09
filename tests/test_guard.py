@@ -127,6 +127,20 @@ class Revert(unittest.TestCase):
                    "Homework is helpful for students who do not play games.", "negation")
 
 
+    def test_compared_words_swapped(self):
+        # 비교하는 두 말을 맞바꿈 (2026-12-09 배치: "born rather than made" -> "made rather than born")
+        self.check("Therefore, heroes are born rather than made.", "Therefore, heroes are made rather than born.",
+                   "negation")
+        self.check("A world with robots would be a utopia rather than a dystopia.",
+                   "A world with robots would be a dystopia rather than a utopia.", "negation")
+        self.check("I like cats more than dogs.", "I like dogs more than cats.", "negation")
+        self.check("We should choose art instead of money.", "We should choose money instead of art.", "negation")
+        self.check("We should prioritize elite sports over community sports.",
+                   "We should prioritize community sports over elite sports.", "negation")
+        self.check("Paper books are better than e-books for our eyes.",
+                   "E-books are better than paper books for our eyes.", "negation")
+
+
 class QuoteAndSpacing(unittest.TestCase):
     """되돌린 뒤 글 모양 (2026-12-07 배치)"""
 
@@ -231,6 +245,16 @@ class Pass(unittest.TestCase):
         # 앞이 I/we가 아닌 against는 입장 단어가 아니다
         self.check("We must protect animals from hunters.", "We must protect animals against hunters.")
         self.check("Cheating is again the rules.", "Cheating is against the rules.")
+
+    def test_comparison_fixed_not_swapped(self):
+        # 비교 문장의 철자·문법만 고친 것은 맞바꾸기가 아니다
+        self.check("Heroes are born rather then made.", "Heroes are born rather than made.")
+        self.check("AI pets is more cheaper than real pets.", "AI pets are cheaper than real pets.")
+        self.check("I prefer paper book rather than e-book.", "I prefer paper books rather than e-books.")
+        self.check("Over the years scientists win prizes.", "Over the years, scientists won prizes.")
+        # 한 문장에 비교가 둘: 원래 방향이 다른 비교로 남아 있다
+        self.check("AI can perform better humans but a human is better than AI.",
+                   "AI can perform better than humans but a human is better than AI.")
 
     def test_negation_moved_to_right_place(self):
         # 아이가 엉뚱한 자리에 쓴 부정어를 제자리로 옮긴 교정은 통과 (2026-12-09 부정어 자리 규칙)

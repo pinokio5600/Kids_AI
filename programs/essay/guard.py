@@ -243,6 +243,57 @@ def _than_pol(words: list[str]) -> int:
     return n
 
 
+def _contrasts(words: list[str]) -> list[tuple[list[str], list[str]]]:
+    """비교·선택하는 두 쪽 (A 쪽 내용어, B 쪽 내용어): "A rather than B", "A than B", "A instead of B", "A over B".
+    비교어 앞뒤로 내용어를 2개까지 (기능어는 건너뛰고, 문장부호에서 멈춤): "like cats more than dogs" -> ([cats, like],
+    [dogs]), "elite sports over community sports" -> ([sports, elite], [community, sports])"""
+    def side(rng):
+        got = []
+        for j in rng:
+            w = words[j]
+            if w == "-":  # e-books
+                continue
+            if not w[:1].isalnum() or len(got) == 3:
+                break
+            if w not in _FUNCTION and not w[:1].isdigit():
+                got.append(w)
+        return got
+
+    out = []
+    for k, w in enumerate(words):
+        if w == "than" or w == "over":
+            a = k - 1 - (k >= 2 and w == "than" and words[k - 1] == "rather")
+            b = k + 1
+        elif w == "instead" and k + 1 < len(words) and words[k + 1] == "of":
+            a, b = k - 1, k + 2
+        else:
+            continue
+        x, y = side(range(a, -1, -1)), side(range(b, len(words)))
+        if x and y:
+            out.append((x, y))
+    return out
+
+
+def _swapped(o_pairs: list, c_pairs: list) -> bool:
+    """원문에서 A 쪽에만 있던 말과 B 쪽에만 있던 말이 첨삭에서 서로 반대쪽으로 갔나
+    ("born rather than made" -> "made rather than born"). 철자 고친 것은 같은 말로 본다"""
+    def has(ws, x):
+        return any(x == y or _close(x, y) or _same_stem(x, y) for y in ws)
+    for oa, ob in o_pairs:
+        a_only = [x for x in oa if not has(ob, x)]
+        b_only = [x for x in ob if not has(oa, x)]
+
+        def flipped(ca, cb):
+            return any(has(cb, x) and not has(ca, x) for x in a_only) and \
+                any(has(ca, x) and not has(cb, x) for x in b_only)
+        # 원래 방향 비교가 첨삭의 다른 비교로 남아 있으면 엇갈려 짝지은 것이다
+        # ("AI can perform better humans ... a human is better than AI" -> "better than humans ... better than AI")
+        for i, (ca, cb) in enumerate(c_pairs):
+            if flipped(ca, cb) and not any(flipped(y, x) for j, (x, y) in enumerate(c_pairs) if j != i):
+                return True
+    return False
+
+
 def _ngrams(words: list[str], n: int = 3) -> list[tuple]:
     return [tuple(words[k:k + n]) for k in range(len(words) - n + 1)]
 
@@ -641,6 +692,10 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         # ("greater than the dangerous" -> "greater than the dangers"는 같은 말로 본다)
         if _than_pol(ol) and not _than_pol(cl) and \
                 not _danger_same(os_, cs_, lambda a, b: _than_pol(b) >= _than_pol(a)):
+            why_by_sent.setdefault(s, set()).add("negation")
+        # 비교하는 두 말을 맞바꿈 ("born rather than made" -> "made rather than born", 2026-12-09 배치 id 10694136):
+        # 좋다/나쁘다 단어가 아니면 위 순서 검사가 못 본다
+        if _swapped(_contrasts(ol), _contrasts(cl)):
             why_by_sent.setdefault(s, set()).add("negation")
     # 한글 단어를 지우고 번역어를 문장의 다른 자리에 넣었으면 ("crisis of 세월호" -> "the Sewol crisis")
     # 지운 것만 되돌리면 "the Sewol crisis of 세월호"로 겹친다 -> 문장째 되돌린다
