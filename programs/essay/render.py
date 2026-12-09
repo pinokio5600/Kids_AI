@@ -88,8 +88,19 @@ def render_body(original: str, corrected: str, notes: list[dict] | None = None) 
                 lead, trail = "", " "
             else:
                 # 지운 단어는 앞뒤 단어와 띄어서 보여준다: "Today ~~i~~ I", "~~Becase~~ I"
-                lead = " " if is_word and last and not last.endswith((" ", "<br>")) else ""
-                trail = " " if op == "replace" or (is_word and j1 < len(b)) else ""
+                # 하이픈 바로 뒤는 붙인다: "e-~~booksare~~ books are" ("e- books"로 보였다, 2026-12-09)
+                lead = " " if is_word and last and not last.endswith((" ", "<br>", "-")) else ""
+                # 뒤에 오는 게 마침표·쉼표 같은 기호면 띄우지 않는다: "delicious ~~is great taste~~."
+                # 기호를 기호로 바꿀 때도: "Pets"~~/~~." (둘 다 " ."로 보였다, 2026-12-09)
+                closing = j1 < len(b) and b[j1][0] in ".,!?;:)]}"
+                if op == "replace":
+                    trail = "" if closing and not is_word else " "
+                else:
+                    trail = " " if is_word and j1 < len(b) and not closing else ""
+            # 줄 끝에서 지운 것이면 그 뒤 원문 줄바꿈을 지킨다: "screentime.~~.~~<br>For" (앞 단어는 원문대로
+            # 줄바꿈 없이 찍히므로 여기서 안 넣으면 두 줄이 붙는다, 2026-12-09)
+            if op == "delete" and j1 < len(b) and "\n" in a[i2 - 1][1]:
+                trail = _ws(a[i2 - 1][1])
             out.append(f'{lead}<span style="{STYLE_DEL}">{_esc(deleted)}</span>{trail}')
         for k in range(j1, j2):
             tok, space, start = b[k]
