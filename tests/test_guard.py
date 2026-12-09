@@ -140,6 +140,16 @@ class Revert(unittest.TestCase):
         self.check("Paper books are better than e-books for our eyes.",
                    "E-books are better than paper books for our eyes.", "negation")
 
+    def test_glued_i_still_guarded(self):
+        # I를 붙여 쓴 부정어도 부정어로 센다: 떼면서 뒤집거나 지우면 막는다 (2026-12-09)
+        self.check("In conclusion Idisagree.", "In conclusion, I agree.", "negation")
+        self.check("In conclusion Iagree.", "In conclusion, I disagree.", "negation")
+        self.check("Idont agree with it.", "I agree with it.", "negation")
+        # Ii만 I로 본다: Il·II(로마 숫자)는 이름 보호 그대로
+        self.check("My friend Il went home.", "My friend I went home.", "name")
+        self.check("This happened in World War II and it was sad.", "This happened in World War I and it was sad.",
+                   "name")
+
 
 class QuoteAndSpacing(unittest.TestCase):
     """되돌린 뒤 글 모양 (2026-12-07 배치)"""
@@ -255,6 +265,14 @@ class Pass(unittest.TestCase):
         # 한 문장에 비교가 둘: 원래 방향이 다른 비교로 남아 있다
         self.check("AI can perform better humans but a human is better than AI.",
                    "AI can perform better than humans but a human is better than AI.")
+
+    def test_i_typo_fixed(self):
+        # I를 잘못 친 Ii, I를 붙여 쓴 부정어를 떼어 쓴 교정은 통과 (2026-12-09 배치)
+        self.check("In conclusion, Ii disagree with the motion.", "In conclusion, I disagree with the motion.")
+        self.check("When I become an adult, Ii want to earn money.", "When I become an adult, I want to earn money.")
+        self.check("Ln conclusion Idisagree", "In conclusion, I disagree.")
+        self.check("So Idisapree with it.", "So I disagree with it.")
+        self.check("Idont agree with it.", "I don't agree with it.")
 
     def test_negation_moved_to_right_place(self):
         # 아이가 엉뚱한 자리에 쓴 부정어를 제자리로 옮긴 교정은 통과 (2026-12-09 부정어 자리 규칙)

@@ -169,7 +169,17 @@ def _stance_against(words: list[str], i: int, j: int) -> int:
     return n
 
 
+def _unglue(w: str) -> str:
+    """I를 붙여 쓴 부정어에서 I 떼기: "Idisagree" "idont" -> "disagree" "dont" (2026-12-09 배치 "Idisagree" ->
+    "I disagree"를 부정어 추가로 오판). 다른 말은 그대로"""
+    rest = w[1:]
+    if w[:1] in "Ii" and len(rest) >= 3 and (rest.lower() in NEGATIONS or rest.lower().endswith("n't") or _against(rest)):
+        return rest
+    return w
+
+
 def _is_neg(w: str) -> bool:
+    w = _unglue(w)
     lw = w.lower()
     return lw in NEGATIONS or lw.endswith("n't") or _against(w)
 
@@ -186,7 +196,7 @@ _NEG_SELF = {"nothing", "nobody", "none", "nowhere", "neither", "nor"}  # 스스
 def _neg_head(words: list[str], k: int) -> str | None:
     """words[k] 부정어가 꾸미는 말: 뒤의 첫 낱말 (건너뛸 말·다른 부정어 빼고). disagree는 agree,
     no one / nothing처럼 스스로 대상인 것은 그 말. 문장부호에 닿으면 None"""
-    w = words[k].lower()
+    w = _unglue(words[k]).lower()
     if _against(w):
         return "agree"
     if w in _NEG_SELF:
@@ -500,6 +510,8 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
             bare = w.lower().replace("’", "'")
             if bare.split("'")[0] in _COMMON or bare in _NO_APOS or any(ch.isdigit() for ch in w):
                 continue  # 흔한 단어(It's, I'm 포함), 숫자 섞인 말(Agust7th)
+            if w == "Ii" and "I" in new:
+                continue  # I를 잘못 친 것 (2026-12-09 배치 "Ii disagree" -> "I disagree"). 로마 숫자 II는 그대로 지킨다
             if any(_close(w, x) for x in new) or _close("".join(old), "".join(new)):
                 continue
             why.append("name")
