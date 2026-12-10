@@ -5,7 +5,7 @@
 """
 import unittest
 
-from programs.essay.stance import restated_motion
+from programs.essay.stance import restated_motion, stated_side
 
 TOPIC = 'Motion: "students should not have homework"'
 
@@ -37,6 +37,28 @@ class Flagged(unittest.TestCase):
         self.assertEqual(restated_motion(text, TOPIC)[2], "students should not have homework")
 
 
+    def test_conclusion_typo(self):
+        # 결론 첫머리 철자가 틀려도 결론으로 본다 (2026-12-10 배치)
+        text = essay("I disagree with the motion, heroes are born.", "therefor, heroes are born.")
+        self.assertIsNotNone(restated_motion(text))
+        text = essay("I disagree with the motion, heroes are born.", "There fore heroes are born.")
+        self.assertIsNotNone(restated_motion(text))
+
+    def test_wrapped_conclusion_with_then(self):
+        # 줄을 꺾어 쓴 결론, than을 then으로 쓴 결론 (2026-12-10 배치)
+        text = essay('I disagree with the motion,"AI pets are better than real pets."',
+                     "It is fun. therefore,AI pets are\n an better then real pets.")
+        self.assertEqual(restated_motion(text)[1], "therefore,AI pets are an better then real pets.")
+
+
+class Side(unittest.TestCase):
+    def test_misspelled_disagree(self):
+        for s in ("I adisgree with the motion.", "In conclusion, l dis agree with the motion.", "I diagree with it.",
+                  "I don;t agree with it.", "I desagree with the motion."):
+            self.assertEqual(stated_side(s), "against", s)
+        self.assertEqual(stated_side("I agree with the motion."), "for")
+
+
 class NotFlagged(unittest.TestCase):
     def test_conclusion_keeps_side(self):
         text = essay("I disagree with the motion that students should not have homework.",
@@ -56,6 +78,15 @@ class NotFlagged(unittest.TestCase):
     def test_compared_words_swapped_back(self):
         text = essay('I disagree with the motion,\n"Pets are better than robots."',
                      "Therefore, robots are better than pets.")
+        self.assertIsNone(restated_motion(text))
+
+    def test_wrapped_conclusion_keeps_side(self):
+        text = essay('I disagree with the motion,"AI pets are better than real pets."',
+                     "It is fun. therefore,real pets are\n better then AI pets.")
+        self.assertIsNone(restated_motion(text))
+
+    def test_there_is_not_conclusion(self):
+        text = essay("I disagree with the motion, kids should have a bedtime.", "There kids should have a bedtime.")
         self.assertIsNone(restated_motion(text))
 
     def test_no_motion(self):

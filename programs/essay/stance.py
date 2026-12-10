@@ -16,15 +16,24 @@
 import re
 from difflib import SequenceMatcher
 
-from programs.essay.guard import _contrasts, _swapped
+from programs.essay.guard import _comparative, _contrasts, _swapped, _tokens, therefore_like
 
 # 소문자 l을 I로 쓴 글이 많다 ("l disagree")
 _I = r"\b[Il]\s+(?:also\s+|still\s+|really\s+|strongly\s+|completely\s+|totally\s+)?"
-_AGAINST = re.compile(_I + r"(?:(?:do|did|does|can|could|would|will)\s*(?:not|n'?t|n’t)\s+(?:really\s+)?agree"
-                      r"|(?:dis+a?g+r+e+e?|disargee|disagre)\b|am\s+(?:not\s+agree|against|disagree|on\s+the\s+against)"
-                      r"|(?:don'?t|don’t|dont|not)\s+agree)", re.I)
+# 아이 철자 (2026-12-10): "dis agree", "adisgree", "diagree", "desagree", "don;t agree" (guard.py와 같은 말을 disagree로 본다)
+_AGAINST = re.compile(_I + r"(?:(?:do|did|does|can|could|would|will)\s*(?:not|n['’;,\"]?t)\s+(?:really\s+)?agree"
+                      r"|(?:dis+a?g+r+e+e?|disargee|disagre|dis\s+a?g+r+e+e?|adisa?gree|diagree|d[eu]sagree|dsagree"
+                      r"|diasa?gree)\b|am\s+(?:not\s+agree|against|disagree|on\s+the\s+against)"
+                      r"|(?:don['’;,\"]?t|dont|not)\s+agree)", re.I)
 _FOR = re.compile(_I + r"(?:agree|am\s+agree|am\s+for\b|am\s+on\s+the\s+(?:for|agree|pro))", re.I)
 _SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+# 줄을 꺾어 쓴 문장 잇기 (2026-12-10 배치 id 10698365 "therefore,AI pets are\n an better then real pets."):
+# 줄 끝에 마침표류·따옴표가 없고 다음 줄이 소문자로 시작하면 한 문장 (guard.py _line_groups와 같은 기준)
+_WRAP = re.compile(r"(?<=[^.!?\"”'’\s])[ \t]*\n[ \t]*(?=[a-z])")
+
+
+def _unwrap(text: str) -> str:
+    return _WRAP.sub(" ", text or "")
 
 # "more harm than good" / "more advantages than disadvantages" (사이에 낱말 3개까지: "more good things than harm")
 _POS = (r"good|goods|benefits?|beneficial|advantages?|helpful|help|positive|positives|pros|useful|merits?"
@@ -82,6 +91,7 @@ def harm_good_sentences(text: str) -> list[tuple[str, str]]:
 
 def lexical_conflict(text: str) -> tuple[str, str] | None:
     """첫 입장 문장과 마지막 입장 문장의 찬반 낱말(agree/disagree 또는 harm/good)이 다르면 (첫 문장, 마지막 문장)"""
+    text = _unwrap(text)
     for sides in (side_sentences(text), harm_good_sentences(text)):
         if len(sides) >= 2 and sides[0][0] != sides[-1][0]:
             return sides[0][1], sides[-1][1]
@@ -95,7 +105,8 @@ _TOPIC_MOTION = re.compile(r'Motion:\s*"(.+?)"')
 # 아이 결론 문장 ("Therefore, ...", "In conclusion, ...")
 _CONC = re.compile(r"^\s*(?:therefore|so|thus|in conclusion|in summary|to sum up|that'?s why|this is why"
                    r"|for these reasons)\b", re.I)
-_NEGW = re.compile(r"\b(?:not|no|never|dont|doesnt|cant|shouldnt|isnt|arent|cannot)\b|n['’]t\b|\bdis\w*agree", re.I)
+_NEGW = re.compile(r"\b(?:not|no|never|dont|doesnt|cant|shouldnt|isnt|arent|cannot)\b|n['’;,\"]t\b|\bdis\w*agree"
+                   r"|\bdis\s+agree", re.I)
 # 결론이 다시 반대를 밝히거나 남의 말을 옮기면 보지 않는다 ("Therefore, I am against the motion that ...")
 _OTHER = re.compile(r"\b(?:against|oppose|wrong|motion|opponents?|they said|other team|some people)\b", re.I)
 _WORD = re.compile(r"[a-z0-9]+")
@@ -115,7 +126,9 @@ def _motion_of(text: str, first: str, topic: str | None) -> str | None:
 
 def restated_motion(text: str, topic: str | None = None) -> tuple[str, str, str] | None:
     """모의 주제에 반대한다고 밝힌 뒤, 결론 문장에 모의 주제를 거의 그대로(낱말 85% 이상, 부정어 수 같음,
-    비교하는 두 말 순서 같음) 쓰면 (첫 입장 문장, 결론 문장, 모의 주제)"""
+    비교하는 두 말 순서 같음) 쓰면 (첫 입장 문장, 결론 문장, 모의 주제).
+    결론 첫머리는 아이 철자도 본다 ("therefor," "there fore", 2026-12-10 배치 id 10711297)"""
+    text = _unwrap(text)
     sides = side_sentences(text)
     if not sides or sides[0][0] != "against":
         return None
@@ -129,9 +142,12 @@ def restated_motion(text: str, topic: str | None = None) -> tuple[str, str, str]
     sents = [s.strip() for s in _SPLIT.split(text or "") if s.strip()]
     start = next((i for i, s in enumerate(sents) if first in s or s in first), 0)
     for s in sents[start + 1:]:
-        if not _CONC.search(s) or _OTHER.search(s) or len(_NEGW.findall(s)) != len(_NEGW.findall(motion)):
+        if not (_CONC.search(s) or therefore_like([t for t, _ in _tokens(s)])) or _OTHER.search(s) or \
+                len(_NEGW.findall(s)) != len(_NEGW.findall(motion)):
             continue
         sw = _WORD.findall(s.lower())
+        # than을 then으로 쓴 결론 ("AI pets are better then real pets")도 같은 말로 본다
+        sw = ["than" if w == "then" and k and _comparative(sw[k - 1]) else w for k, w in enumerate(sw)]
         best = max(SequenceMatcher(None, mw, sw[i:i + len(mw)]).ratio() for i in range(max(1, len(sw) - len(mw) + 1)))
         if best >= 0.85 and not _swapped(_contrasts(mw), _contrasts(sw)):
             return first, s, motion

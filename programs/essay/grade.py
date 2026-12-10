@@ -58,12 +58,13 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
     targets = []
     for e in reverted:
         o = e.original.strip()
-        # 되돌린 문장에도 대소문자 교정은 남아 있어서("because" -> "Because") 대소문자를 무시하고 찾는다
-        at = corrected.lower().find(o.lower())
+        # 되돌린 문장에도 대소문자 교정은 남아 있어서("because" -> "Because") 대소문자를 무시하고 찾는다.
+        # 띄어쓰기도 무시한다: 줄을 꺾어 쓴 문장("are\n an better")은 모델이 줄 앞 공백을 지워 그대로는 못 찾는다
+        m = re.search(r"\s+".join(map(re.escape, o.split())), corrected, re.I) if o else None
         # 짝 안 맞는 "["는 과제 양식 조각이라 보내지 않는다 ("[purpose of the holiday ?" -> "What is the purpose ..." 지어냄)
         if set(e.reason.split(", ")) & set(SENTENCE_RULES) and any(ch.isalpha() and ch.isascii() for ch in o) \
-                and o.count("[") == o.count("]") and at >= 0 and corrected[at:at + len(o)] not in targets:
-            targets.append(corrected[at:at + len(o)])
+                and o.count("[") == o.count("]") and m and m.group() not in targets:
+            targets.append(m.group())
     if not targets:
         return corrected, reverted, []
     payload = {
@@ -86,8 +87,10 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
         if f != o:
             new = new.replace(o, f, 1)
     new_corrected, new_reverted = guard(text, new)
-    still = {e.original.strip().lower() for e in new_reverted}
-    log = [{"original": o, "retry": f, "kept": f != o and o.lower() not in still}
+    def norm(x):
+        return " ".join(x.split()).lower()
+    still = {norm(e.original) for e in new_reverted}
+    log = [{"original": o, "retry": f, "kept": f != o and norm(o) not in still}
            for o, f in zip(targets, fixed)]
     return new_corrected, new_reverted, log
 

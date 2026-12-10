@@ -9,6 +9,10 @@
       제외하는 말(except, excluding) 개수도 따로 센다 ("award except participants" -> "award to participants")
       비교 "than good/harm"이 문장에서 사라짐 ("does more than good" -> "does more good": harm을 넣어야 할 자리에서 than을 지움)
       (2026-12-02 배치 검토)
+      결론 문장(therefore, in conclusion ... 아이 철자 포함)에서 모의 주제 낱말을 다른 말로 바꿈
+      ("therefor, heroes are born." -> "Therefore, heroes are made.", 2026-12-10). 첫 입장 문장의 motion 뒤 낱말로 본다
+      줄 끝에 마침표 없이 다음 줄이 소문자로 이어진 문장은 맞바꾸기·결론 검사를 한 문장으로 보고, 걸리면 함께 되돌린다
+      철자 틀린 disagree("adisgree", "dis agree")와 아포스트로피 대신 ; , "를 친 축약형("don;t")도 부정어로 센다
   - added_words: 원문 문장에 없던 내용어(기능어·철자 고친 단어 제외)를 한 곳에 2개 이상 덧붙이거나, [ ] ( ) 설명을 넣음
       ("...was clear", "Claudia from The Baby-Sitters Club", "[to act violently]", "some may not be treated equally")
   - deleted_words: 문장에서 내용어가 3개 이상 아예 사라짐 (반복된 말 지우기·어순 바꾸기는 통과)
@@ -52,7 +56,13 @@ NEGATIONS = {"not", "no", "never", "cannot", "nor", "none", "nobody", "nothing",
              "dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "cant", "couldnt", "wouldnt",
              "shouldnt", "wont", "havent", "hasnt", "hadnt", "aint", "mustnt", "neednt"}
 # 한글은 한 덩어리로 (반 이름 "티카", "샘물1M" 등. 글자마다 쪼개지면 이름 보호가 안 된다)
-_TOKEN = re.compile(r"[A-Za-z0-9]+(?:['’`´][A-Za-z]+)*|[가-힣]+|[^\sA-Za-z0-9]")
+# 한 토큰으로 묶는 아이 철자 (2026-12-10 배치): 따로 세면 부정어가 고쳐진 쪽에만 있어서 맞는 교정이 "주장 뒤집힘"으로 막혔다
+#   - 띄어 쓴 disagree: "l dis agree" -> "I disagree"
+#   - 아포스트로피 자리에 ; , " 를 친 부정 축약형: "don;t" "can,t" "didn"t" -> don't (토큰 글자만 '로 바꾼다. 길이는 같다)
+_NT_BASES = "don|doesn|didn|can|couldn|won|wouldn|shouldn|isn|aren|wasn|weren|haven|hasn|hadn|mustn|needn|ain"
+_NT_TYPO = re.compile(rf"(?i:\b(?:{_NT_BASES})[;,\"]t\b)")
+_TOKEN = re.compile(r"(?i:\bdis[ \t]+ag+r+e+e?[ds]?\b)|" + _NT_TYPO.pattern +
+                    r"|[A-Za-z0-9]+(?:['’`´][A-Za-z]+)*|[가-힣]+|[^\sA-Za-z0-9]")
 _HANGUL = re.compile(r"[가-힣]")
 # 원문 문장에 없던 접속사로 절을 새로 붙이면 내용을 지어낸 것 ("... the homework" -> "... the homework if they are tired")
 CLAUSE_CONJ = {"if", "because", "when", "while", "although", "though", "unless", "since", "whereas"}
@@ -67,7 +77,11 @@ class RevertedEdit(BaseModel):
 
 
 def _tokens(text: str) -> list[tuple[str, int]]:
-    return [(re.sub(r"[’`´]", "'", m.group()), m.start()) for m in _TOKEN.finditer(text)]
+    def norm(t):
+        if _NT_TYPO.fullmatch(t):
+            return t[:-2] + "'t"
+        return re.sub(r"[’`´]", "'", t)
+    return [(norm(m.group()), m.start()) for m in _TOKEN.finditer(text)]
 
 
 def _against(w: str) -> bool:
@@ -75,7 +89,17 @@ def _against(w: str) -> bool:
     oppose/opposite/against는 세지 않는다: "opp side" -> "opposing side"(상대 팀), "protect against"(전치사) 같은
     맞는 교정이 걸렸다 (저장된 평가 결과 2040편)"""
     lw = w.lower()
-    return lw.startswith("dis") and SequenceMatcher(None, lw[:8], "disagree").ratio() >= 0.75
+    if lw.startswith("dis"):
+        return SequenceMatcher(None, lw[:8], "disagree").ratio() >= 0.75
+    return _against_typo(lw)
+
+
+def _against_typo(lw: str) -> bool:
+    """dis로 시작하지 않는 disagree 오타 ("adisgree" "diagree" "desagree" "dsagree", 2026-12-10 배치):
+    세지 않으면 "I adisgree" -> "I disagree"가 부정어 추가로 막히고, "adisgree" -> "agree"(입장 뒤집기)는 통과한다.
+    흔한 단어(degree)와 d·s가 없는 말("iagree" = I agree, "digree" = degree일 수 있음)은 세지 않는다"""
+    return len(lw) >= 6 and lw not in _COMMON and "d" in lw and ("s" in lw or "agree" in lw) and "gre" in lw \
+        and SequenceMatcher(None, lw, "disagree").ratio() >= 0.8
 
 
 _GOOD = {"good", "well", "better", "best", "benefit", "benefits", "beneficial", "helpful", "advantage", "advantages",
@@ -271,6 +295,8 @@ def _contrasts(words: list[str]) -> list[tuple[list[str], list[str]]]:
 
     out = []
     for k, w in enumerate(words):
+        if w == "then" and k > 0 and _comparative(words[k - 1]):
+            w = "than"  # 아이들이 than을 then으로 쓴다 ("AI pets are better then real pets", 2026-12-10 배치)
         if w == "than" or w == "over":
             a = k - 1 - (k >= 2 and w == "than" and words[k - 1] == "rather")
             b = k + 1
@@ -282,6 +308,19 @@ def _contrasts(words: list[str]) -> list[tuple[list[str], list[str]]]:
         if x and y:
             out.append((x, y))
     return out
+
+
+_NOT_COMPARATIVE = {"after", "never", "ever", "over", "under", "together", "remember", "however", "whether", "either",
+                    "neither", "later", "water", "number", "computer", "teacher", "player", "paper", "power", "danger",
+                    "answer", "summer", "winter", "dinner", "sister", "brother", "mother", "father", "her", "per",
+                    "matter", "letter", "order", "enter", "wonder", "consider", "offer", "suffer"}
+
+
+def _comparative(w: str) -> bool:
+    """then 앞이 비교하는 말이면 than을 잘못 쓴 것 (better then, more then, rather then, other then, bigger then)"""
+    lw = w.lower()
+    return lw in ("more", "less", "rather", "other", "better", "worse", "fewer") or \
+        len(lw) > 4 and lw.endswith("er") and lw not in _NOT_COMPARATIVE and lw in _COMMON
 
 
 def _swapped(o_pairs: list, c_pairs: list) -> bool:
@@ -512,11 +551,117 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
                 continue  # 흔한 단어(It's, I'm 포함), 숫자 섞인 말(Agust7th)
             if w == "Ii" and "I" in new:
                 continue  # I를 잘못 친 것 (2026-12-09 배치 "Ii disagree" -> "I disagree"). 로마 숫자 II는 그대로 지킨다
+            if w == "II" and "I" in new and _ii_is_i(ow, k):
+                continue  # "In conclusion, II disagree" -> "I disagree" (2026-12-10 배치)
             if any(_close(w, x) for x in new) or _close("".join(old), "".join(new)):
                 continue
             why.append("name")
             break
     return why
+
+
+# I 뒤에 오는 말 (II를 I로 친 것인지 볼 때): 1인칭 동사·조동사·부사
+_I_NEXT = {"am", "agree", "think", "believe", "feel", "will", "would", "can", "could", "should", "also", "really",
+           "strongly", "totally", "like", "want", "hope", "have", "had", "was", "do", "did", "don't", "didn't",
+           "can't", "won't", "tell", "know", "say", "said", "must", "need", "love", "always", "never", "just"}
+
+
+def _ii_is_i(ow: list[str], k: int) -> bool:
+    """ow[k] == "II"가 로마 숫자가 아니라 I를 두 번 친 것인가: 앞이 대문자 낱말(World War II, Elizabeth II)이나
+    war가 아니고, 뒤가 I 다음에 오는 말(II disagree, II am, II think). "World war II has"는 지킨다"""
+    prev = ow[k - 1] if k > 0 else ""
+    nxt = ow[k + 1] if k + 1 < len(ow) else ""
+    if prev[:1].isupper() and prev != "I" or prev.lower() == "war":
+        return False
+    return nxt.lower() in _I_NEXT or _is_neg(nxt) and _neg_head(ow, k + 1) == "agree"
+
+
+def _line_groups(o: list[tuple[str, int]], text: str, sent: list[int]) -> list[list[int]]:
+    """문장 번호 묶음: 줄 끝에 마침표류 없이 다음 줄이 소문자 낱말로 이어지면 한 묶음 (아이가 줄을 꺾어 쓴 문장)"""
+    groups: list[list[int]] = []
+    for k, (t, pos) in enumerate(o):
+        if k and sent[k] == sent[k - 1]:
+            continue
+        if k and groups:
+            pt, pp = o[k - 1]
+            if "\n" in text[pp + len(pt):pos] and pt not in _SENT_END and t[:1].islower():
+                groups[-1].append(sent[k])
+                continue
+        groups.append([sent[k]])
+    return groups
+
+
+# 결론 문장 첫머리 (아이 철자 포함: therefor, therfore, there fore)
+_CONC_START = {"therefore", "thus", "hence"}
+_CONC_TWO = {("in", "conclusion"), ("to", "sum"), ("to", "conclude"), ("in", "summary")}
+
+
+def therefore_like(tokens: list[str]) -> bool:
+    """문장 첫머리가 therefore거나 아이가 잘못 쓴 therefore인가 (입장 검사 stance.py도 쓴다).
+    그대로 쓴 말(there, three, furthermore)은 아니다. 띄어 쓴 "there fore", 쉼표가 붙은 "there for,"는 맞다
+    (선생님 첨삭 원문 문장 첫머리: therfore 273, therefor 270, there for 119, there fore 106, terefore 12 ...)"""
+    ws = [w.lower() for w in tokens[:3]]
+    if not ws or not ws[0][:1].isalpha():
+        return False
+    if ws[0] == "therefore" or ws[0] not in _COMMON and len(ws[0]) >= 6 and \
+            SequenceMatcher(None, ws[0], "therefore").ratio() >= 0.8:
+        return True
+    return ws[:2] == ["there", "fore"] or ws[:3] == ["there", "for", ","]
+
+
+def _conclusion(words: list[str]) -> bool:
+    ws = [w.lower() for w in words if w[:1].isalpha()]
+    if not ws:
+        return False
+    return ws[0] in _CONC_START or therefore_like(words) or tuple(ws[:2]) in _CONC_TWO
+
+
+# 모의 주제 낱말에서 빼는 말 (입장·형식 낱말)
+_META_WORDS = {"agree", "motion", "motions", "i", "l", "against", "think", "believe", "strongly", "debate", "topic",
+               "house", "thbt", "thw", "opinion", "idea", "statement", "this", "today"}
+
+
+def _motion_words(ow: list[str], sent: list[int]) -> set[str]:
+    """첫 입장 문장(agree/disagree/motion이 있는 첫 문장, 앞 세 문장 안)에서 모의 주제 부분의 내용어:
+    motion 뒤 (없으면 agree/disagree 뒤), 거기 내용어가 2개 안 되면 바로 다음 따옴표 문장.
+    "I disagree with the motion, heroes are born." -> {heroes, born}"""
+    by: dict[int, list[str]] = {}
+    for k, w in enumerate(ow):
+        by.setdefault(sent[k], []).append(w)
+    ids = sorted(by)
+    def words(ws):
+        return {w for w in _content(ws) if w not in _META_WORDS and not _against(w) and len(w) >= 2}
+    for n, s in enumerate(ids[:3]):
+        ws = by[s]
+        at = next((i for i, w in enumerate(ws) if w.lower() in ("motion", "motions")), None)
+        if at is None:
+            at = next((i for i, w in enumerate(ws) if w.lower() == "agree" or _is_neg(w) and _neg_head(ws, i) == "agree"),
+                      None)
+        if at is None:
+            continue
+        got = words(ws[at + 1:])
+        if len(got) < 2 and n + 1 < len(ids) and by[ids[n + 1]][0] in _QUOTES:
+            got |= words(by[ids[n + 1]])
+        return got
+    return set()
+
+
+def _motion_replaced(c_seq, g, ops, owner, ow, cw, motion) -> bool:
+    """결론 문장에서 모의 주제 낱말을 다른 말로 바꿈 ("therefor, heroes are born." -> "Therefore, heroes are made.",
+    2026-12-10 배치 id 10711297). 아이 결론이 주제와 반대여도 고치지 않는다 (입장 검사가 개선 제안으로 알려 준다).
+    철자 고치기·같은 말의 다른 꼴(phone -> smartphones)·좋다/나쁘다 같은 쪽 말(more good -> better)은 통과"""
+    c_all = {w.lower() for t in g for w in c_seq.get(t, [])}
+    def kin(a, b):  # vote -> voting은 e를 떼고 본다
+        return a == b or a in b or b in a or _close(a, b) or _same_stem(a, b) or \
+            _same_stem(a.rstrip("e"), b.rstrip("e")) or bool(_pol(a)) and _pol(a) == _pol(b)
+    for (_, i1, i2, j1, j2), s in zip(ops, owner):
+        if s not in g:
+            continue
+        old, new = _content(ow[i1:i2]), _content(cw[j1:j2])
+        gone = [w for w in old if w in motion and w not in c_all and not any(kin(w, x) for x in new)]
+        if gone and any(not any(kin(x, w) for w in old) for x in new):
+            return True
+    return False
 
 
 def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
@@ -709,6 +854,27 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         # 좋다/나쁘다 단어가 아니면 위 순서 검사가 못 본다
         if _swapped(_contrasts(ol), _contrasts(cl)):
             why_by_sent.setdefault(s, set()).add("negation")
+    # 줄바꿈으로 끊긴 한 문장 (2026-12-10 배치 id 10698365): 줄 끝에 마침표 없이 다음 줄이 소문자로 이어지면
+    # 한 문장으로 보고 맞바꾸기·결론 주장 바꾸기를 본다. "therefore,AI pets are\n an better then real pets."가
+    # 두 문장으로 나뉘어 "real pets are better than AI pets"로 맞바꾼 것을 못 봤다. 걸리면 이어진 문장을 모두 되돌린다
+    # (하나만 되돌리면 "AI pets are better than AI pets"가 된다). 다른 규칙은 지금처럼 줄 단위로 본다
+    groups = _line_groups(o, original, sent)
+    joined: list[list[int]] = []  # 묶음째 되돌린 줄들: 선생님 확인·재첨삭에도 한 문장으로 넘긴다
+    op_sent = {sent[min(i1, len(sent) - 1)] for _, i1, _, _, _ in ops}
+    motion = _motion_words(ow, sent)
+    for g in groups:
+        if not op_sent & set(g):
+            continue
+        os_ = [w for t in g for w in o_seq.get(t, [])]
+        cs_ = [w for t in g for w in c_seq.get(t, [])]
+        flip = len(g) > 1 and _swapped(_contrasts([w.lower() for w in os_]), _contrasts([w.lower() for w in cs_]))
+        replaced = bool(motion) and _conclusion(o_sent.get(g[0], [])) and \
+            _motion_replaced(c_seq, g, ops, owner, ow, cw, motion)
+        if flip or replaced:
+            for t in g:
+                why_by_sent.setdefault(t, set()).add("negation")
+            if len(g) > 1:
+                joined.append(g)
     # 한글 단어를 지우고 번역어를 문장의 다른 자리에 넣었으면 ("crisis of 세월호" -> "the Sewol crisis")
     # 지운 것만 되돌리면 "the Sewol crisis of 세월호"로 겹친다 -> 문장째 되돌린다
     for (_, i1, i2, j1, j2), s, why in zip(ops, owner, op_why):
@@ -882,9 +1048,15 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
             out.append(new)
 
     # 선생님 확인용: 되돌린 문장의 원문과 모델이 고치려던 문장
+    # 줄을 꺾어 쓴 한 문장을 묶음째 되돌렸으면 한 문장으로 넘긴다: 줄마다 따로 재첨삭하면 모델이 조각을 문장으로
+    # 채우며 내용을 지어낸다 (2026-12-10 dry-run: "an better then real pets." -> "... AI pets are a better than real pets.")
+    in_joined = {t: g for g in joined for t in g}
     edits = []
     for s in sorted(why_by_sent):
-        idx = [i for i, x in enumerate(sent) if x == s]
+        unit = in_joined.get(s, [s])
+        if s != unit[0]:
+            continue
+        idx = [i for i, x in enumerate(sent) if x in unit]
         orig_s = original[o[idx[0]][1]:o[idx[-1]][1] + len(o[idx[-1]][0])]
         js = []
         for op, i1, i2, j1, j2 in opcodes:
@@ -895,7 +1067,8 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
             elif i1 <= idx[-1] and (i2 > idx[0] or (i1 == i2 and i1 >= idx[0])):
                 js += list(range(j1, j2))
         model_s = corrected[c[min(js)][1]:c[max(js)][1] + len(c[max(js)][0])] if js else ""
+        why = set().union(*(why_by_sent.get(t, set()) for t in unit))
         reason = ", ".join(r for r in ("negation", "added_words", "deleted_words", "quote", "name", "korean", "korean_word")
-                          if r in why_by_sent[s])
+                          if r in why)
         edits.append(RevertedEdit(original=orig_s, corrected=model_s, reason=reason))
     return "".join(out), edits

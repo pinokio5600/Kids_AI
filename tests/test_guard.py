@@ -150,6 +150,49 @@ class Revert(unittest.TestCase):
         self.check("This happened in World War II and it was sad.", "This happened in World War I and it was sad.",
                    "name")
 
+    # ---- 아이 철자의 disagree, 부정 축약형 (2026-12-10 배치) ----
+    def test_misspelled_disagree_flipped(self):
+        # 철자 틀린 disagree도 입장 단어로 센다: agree로 바꾸면 뒤집기 (예전에는 통과)
+        self.check("I adisgree with the motion.", "I agree with the motion.", "negation")
+        self.check("In conclusion, l dis agree with the motion.", "In conclusion, I agree with the motion.", "negation")
+        self.check("I desagree with this idea.", "I agree with this idea.", "negation")
+
+    def test_typed_contraction_dropped(self):
+        # don;t, can"t도 부정어: 지우면 뒤집기
+        self.check("He don;t like the rules.", "He likes the rules.", "negation")
+        self.check('Robots can"t feel love.', "Robots can feel love.", "negation")
+
+    def test_ii_flip_still_caught(self):
+        # II -> I는 통과해도 agree -> disagree는 걸린다
+        self.check("In conclusion, II agree with the motion.", "In conclusion, I disagree with the motion.", "negation")
+
+    def test_roman_numeral_ii_kept(self):
+        for o, c in [("World War II has changed many things.", "World War I has changed many things."),
+                     ("Queen Elizabeth II said hello.", "Queen Elizabeth I said hello."),
+                     ("After world war II has ended, people were sad.", "After world war I has ended, people were sad.")]:
+            self.check(o, c, "name")
+
+    # ---- 결론의 주장 바꾸기, 줄을 꺾어 쓴 문장 (2026-12-10 배치) ----
+    def test_conclusion_motion_word_replaced(self):
+        # 반대한다면서 결론에 주제를 그대로 쓴 글: 모델이 결론 낱말을 바꿔 맞추면 안 된다 (입장 검사가 알려 준다)
+        o = "I disagree with the motion, heroes are born.\nThe reason is that heroes learn.\ntherefor, heroes are born."
+        out = self.check(o, "I disagree with the motion that heroes are born.\nThe reason is that heroes learn.\n"
+                            "Therefore, heroes are made.", "negation")
+        self.assertIn("heroes are born.", out.split("\n")[-1])
+
+    def test_swap_with_then(self):
+        # than을 then으로 쓴 비교도 맞바꾸면 걸린다
+        self.check("So AI pets are better then real pets.", "So real pets are better than AI pets.", "negation")
+
+    def test_swap_across_wrapped_line(self):
+        # 줄 끝에 마침표 없이 다음 줄이 소문자로 이어진 한 문장: 두 줄 모두 되돌리고 한 문장으로 넘긴다
+        o = 'I disagree with the motion,"AI pets are better than real pets."\nIt is fun. therefore,AI pets are\n an better then real pets.'
+        c = 'I disagree with the motion, "AI pets are better than real pets."\nIt is fun. Therefore, real pets are\nbetter than AI pets.'
+        out, reverted = guard(o, c)
+        self.assertIn("AI pets are\n", out)
+        self.assertIn("then real pets.", out)
+        self.assertEqual([e.original for e in reverted], ["therefore,AI pets are\n an better then real pets."])
+
 
 class QuoteAndSpacing(unittest.TestCase):
     """되돌린 뒤 글 모양 (2026-12-07 배치)"""
@@ -379,6 +422,40 @@ class Pass(unittest.TestCase):
     def test_believe_in(self):
         # "believe that X." -> "believe in X."는 대부분 맞는 교정이라 막지 않는다
         self.check("I believe that freedom of choice.", "I believe in freedom of choice.")
+
+    # ---- 아이 철자의 disagree, 부정 축약형, II (2026-12-10 배치) ----
+    def test_misspelled_disagree_fixed(self):
+        self.check("I adisgree with the motion,", "I disagree with the motion,")
+        self.check("In conclusion, l dis agree with the motion because", "In conclusion, I disagree with the motion because")
+        self.check("In conclusion, I diagree with the motion.", "In conclusion, I disagree with the motion.")
+        self.check("I dis agree with it.", "I don't agree with it.")
+        # I를 붙여 쓴 agree, degree로 읽힐 말은 disagree로 세지 않는다
+        self.check("So iagree with it.", "So I agree with it.")
+        self.check("It is 30 digree today.", "It is 30 degrees today.")
+
+    def test_typed_contraction_fixed(self):
+        self.check("but he don;t has a time", "but he doesn't have time")
+        self.check('Robots can"t feel love and we couldn,t know.', "Robots can't feel love and we couldn't know.")
+
+    def test_ii_typo_fixed(self):
+        self.check("In conclusion, II disagree with the motion.", "In conclusion, I disagree with the motion.")
+        self.check("Therefore, II am proud to propose this motion.", "Therefore, I am proud to propose this motion.")
+
+    # ---- 결론 문장의 맞는 교정 (2026-12-10 결론 주장 바꾸기 규칙) ----
+    def test_conclusion_fixes_kept(self):
+        first = "I agree with the motion, AI pets are better than real pets.\nIt is fun.\n"
+        self.check(first + "Therefore, AI pets are more good than real pets.", first + "Therefore, AI pets are better than real pets.")
+        self.check(first + "Therefore, AI pet is better then real pet.", first + "Therefore, AI pets are better than real pets.")
+        first = "I agree with the motion that students should decide school lunch menu by majority vote.\nIt is fun.\n"
+        self.check(first + "In conclusion, students should decide lunch menu by majority vote.",
+                   first + "In conclusion, students should decide lunch menus by majority voting.")
+        first = "I disagree with the motion, kids should use smart phone.\nIt is bad.\n"
+        self.check(first + "therefor, kids should not use smart phone.", first + "Therefore, kids should not use smartphones.")
+
+    def test_wrapped_line_fixes_kept(self):
+        # 줄을 꺾어 쓴 문장도 뜻이 그대로인 교정은 통과
+        self.check("Therefore, AI pets are\n an better then real pets.", "Therefore, AI pets are\nbetter than real pets.")
+        self.check("I like to eat\n chicken becaus it is yummy.", "I like to eat\nchicken because it is yummy.")
 
 
 if __name__ == "__main__":
