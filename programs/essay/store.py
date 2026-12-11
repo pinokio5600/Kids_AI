@@ -11,6 +11,7 @@
 테이블: HC_HomeWork_Student (Writing = 학생 원본, ReWriting = 첨삭본, CorrectMpIdx = 첨삭한 선생님)
 """
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -174,11 +175,13 @@ def save(conn, essay_id: int, html: str, grade: str) -> bool:
 # 다시 첨삭해서 덮어쓰기 (scripts/essay_redo.py, 2026-11-30 사용자 지시): 이미 AI가 첨삭한 글을 새 코드로 다시 저장.
 # 선생님 첨삭을 덮어쓰지 않게: 첨삭자가 아직 시스템 계정이고, 첨삭본이 읽어 둔 AI 첨삭본과 글자까지 같을 때만 쓴다.
 # 첨삭 날짜(GptCorrectDt)·GPTCorrectYn은 처음 배치 값 그대로 둔다.
-# ? 자리: 새 html, 새 grade, id, 시스템 id, 읽어 둔 기존 html
+# 등급(Eval)은 지금 값이 기존 AI 첨삭본의 등급과 같을 때만 바꾼다 (2026-12-11 사용자 지시): 배치는 선생님이 먼저 매긴
+# A/B/C를 그대로 두므로(SQL_SAVE), 다르면 선생님 등급이다. AI 등급을 모르면(None) 바꾸지 않는다.
+# ? 자리: 새 html, 기존 AI 등급, 새 grade, id, 시스템 id, 읽어 둔 기존 html
 SQL_RESAVE = """
 UPDATE HC_HomeWork_Student
 SET ReWriting = ?,
-    Eval = ?
+    Eval = CASE WHEN Eval = ? THEN ? ELSE Eval END
 WHERE HomeWorkStudentIdx = ?
   AND CorrectMpIdx = ?
   AND ReWriting = CAST(? AS varchar(max))
@@ -186,11 +189,21 @@ WHERE HomeWorkStudentIdx = ?
 # pyodbc가 긴 문자열을 ntext로 보내서 varchar(max)와 = 비교가 안 된다 (오류 402) -> CAST
 
 
+_OLD_GRADE = re.compile(r"Grade:\s*(?:<[^>]*>\s*)*([ABC])\b")
+
+
+def old_ai_grade(old_html: str) -> str | None:
+    """기존 AI 첨삭본 끝에 적힌 등급 (Grade: B). 없으면 None"""
+    found = _OLD_GRADE.findall(old_html or "")
+    return found[-1] if found else None
+
+
 def resave(conn, essay_id: int, html: str, grade: str, old_html: str) -> bool:
-    """덮어썼으면 True. 그 사이 선생님이 고쳤거나 첨삭본이 바뀌었으면 False"""
+    """덮어썼으면 True. 그 사이 선생님이 고쳤거나 첨삭본이 바뀌었으면 False.
+    등급은 DB 등급이 기존 AI 등급과 같을 때만 바꾼다 (선생님이 먼저 매긴 등급은 그대로)"""
     html = html.encode("ascii", "xmlcharrefreplace").decode("ascii")  # save()와 같은 이유
     cur = conn.cursor()
-    cur.execute(SQL_RESAVE, html, grade, essay_id, SYSTEM_MPIDX, old_html)
+    cur.execute(SQL_RESAVE, html, old_ai_grade(old_html), grade, essay_id, SYSTEM_MPIDX, old_html)
     return cur.rowcount == 1
 
 
