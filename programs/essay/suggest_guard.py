@@ -96,6 +96,27 @@ _QUOTED_PHRASE = re.compile(r"['‘\"“]([A-Za-z][A-Za-z' -]{1,60}?)['’\"”]
 
 MIN_TRANSITIONS = 3  # 서로 다른 연결어를 이만큼 쓰면 연결어 제안을 지운다
 
+# 문장 틀 스피치 (2026-12-11): 1분 스피치 숙제는 선생님이 준 문장 틀에 빈칸(이름·반·음식·맛·이유)만 채운다.
+# "Hello, my name is ___ ... What food makes you happy? Thank you for listening to my speech!"
+# 청중에게 묻는 질문으로 끝내는 게 틀인데 "End your speech with a sentence that says what food you like again",
+# "Tell us what other food makes you happy" 같은 제안이 붙었다 (12-08~12-11 음식 스피치 26편 중 대부분).
+# 짧고(FRAME_MAX_WORDS 이하), 자기소개로 시작하고, 질문 바로 뒤 인사로 끝나는 글만 틀 스피치로 본다
+# (노벨상 발표문 같은 일반 스피치는 100단어가 넘고 질문+인사로 끝나지 않는다)
+FRAME_MAX_WORDS = 100
+_FRAME_INTRO = re.compile(r"\bname is\b", re.I)  # "may name is"
+_FRAME_END = re.compile(r"\?\s*(?:\n\s*)?thank(?:s| you)(?: for)? listen[^\n?]*$", re.I)  # "for reading my essay"는 의견글
+
+
+# 틀 스피치에서 프롬프트로 막아도 남는 제안: 다른 음식·다음에 먹을 것 (틀에 없는 새 주제), 마무리 바꾸기
+# (dry-run 22편: "Tell us what other food makes you happy" 7편). "another reason"은 another라 걸리지 않는다
+_SUG_FRAME_OFF = re.compile(r"\bother\b|\bkind of food\b|\bnext time\b|\bwill eat next\b|\b(?:end|finish|close)\b.*\bspeech\b|\bagain\b", re.I)
+
+
+def frame_speech(essay: str) -> bool:
+    text = essay.strip()
+    return len(text.split()) <= FRAME_MAX_WORDS and bool(_FRAME_INTRO.search(text[:200])) and \
+        bool(_FRAME_END.search(text))
+
 
 def essay_facts(essay: str) -> dict:
     used = sorted({m.lower() for m in _TRANSITIONS.findall(essay)})
@@ -175,6 +196,7 @@ def filter_suggestions(essay: str, suggestions: list[str],
     """-> (남길 제안, [(지운 제안, 이유)]). corrected를 주면 첨삭에 실제로 있는 실수 종류로도 거른다."""
     facts = essay_facts(essay)
     types = mistake_types(essay, corrected) if corrected is not None else None
+    frame = frame_speech(essay)
     kept, dropped = [], []
     for s in suggestions:
         if _SUG_SIDE.search(s):
@@ -182,6 +204,9 @@ def filter_suggestions(essay: str, suggestions: list[str],
             continue
         if corrected is not None and (q := _quotes_own_fix(essay, corrected, s)):
             dropped.append((s, f"AI 첨삭이 넣은 말 '{q}'을 지적"))
+            continue
+        if frame and _SUG_FRAME_OFF.search(s):
+            dropped.append((s, "문장 틀 스피치에 틀 밖 내용·마무리 바꾸기"))
             continue
         if _SUG_MORE_REASONS.search(s) and _TWO_REASON_FRAME.search(essay):
             dropped.append((s, "이유 두 개 양식에 이유를 더 쓰라고 함"))
@@ -303,7 +328,11 @@ def facts_text(essay: str) -> str:
         done.append("already has a conclusion")
     if f["capitals_ok"]:
         done.append("starts every sentence with a capital letter")
+    frame = ("This is a short speech written on a sentence frame given by the teacher: the sentences are fixed and the "
+             "student only fills in the blanks, and the speech must end with the question to the audience and the thank-you. "
+             "Do not suggest changing the frame or the ending, or adding a new topic. Suggest adding detail to what the "
+             "student filled in (for example, one more sentence about the reason they gave).") if frame_speech(essay) else ""
     if not done:
-        return ""
+        return frame
     return ("Facts about this essay (checked by a program): it " + "; it ".join(done) +
-            ".\nDo not suggest adding or using anything listed in these facts.")
+            ".\nDo not suggest adding or using anything listed in these facts." + (f"\n{frame}" if frame else ""))

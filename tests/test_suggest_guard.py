@@ -12,6 +12,14 @@ TWO_REASONS = ("I agree with the motion that students should not have homework.\
                "The next important reason is that they study a lot at school.\n"
                "Therefore, students should not have homework.")
 
+# 1분 스피치 문장 틀 (빈칸만 채우는 숙제, 2026-12-11)
+FRAME_SPEECH = ("Hello, my name is Mina and I am in Navy 4M.\n"
+                "Today I will talk about the food I like.\n"
+                "People around the world like to eat delicious food.\n"
+                "I like to eat bread.\nIt tastes sweet.\nIt sounds soft when I eat it.\n"
+                "I like to eat it because it is warm.\n"
+                "What food makes you happy?\nThank you for listening to my speech!")
+
 
 class Dropped(unittest.TestCase):
     def check(self, essay, suggestion, corrected=None):
@@ -32,6 +40,14 @@ class Dropped(unittest.TestCase):
 
     def test_more_reasons_in_two_reason_frame(self):
         self.check(TWO_REASONS, "Write another reason about homework because you only have two.")
+
+    def test_frame_speech_off_frame(self):
+        # 틀 스피치는 질문 + 인사로 끝나는 게 틀이다: 마무리 바꾸기, 다른 음식 이야기는 틀 밖
+        for sug in ["End your speech with a sentence that says what food you like again.",
+                    "Tell us what other food makes you happy.",
+                    "Tell us what kind of food makes you happy.",
+                    "Tell us what you will eat next time."]:
+            self.check(FRAME_SPEECH, sug)
 
     def test_do_not_start_with_first(self):
         self.check("First, it helps. Second, it is fun.",
@@ -62,6 +78,17 @@ class Kept(unittest.TestCase):
 
     def test_more_reasons_without_frame(self):
         self.check("I like summer. It is warm.", "Add one more reason why you like summer.")
+
+    def test_frame_speech_detail(self):
+        # 채운 빈칸을 자세히 하라는 제안은 남긴다
+        for sug in ["Add one more sentence about why bread makes you happy.", "Add another reason why you like bread.",
+                    "Tell us what kind of bread you like to eat."]:
+            self.check(FRAME_SPEECH, sug)
+
+    def test_other_outside_frame_speech(self):
+        # 틀 스피치가 아닌 글에서는 other 제안을 건드리지 않는다
+        self.check("I like summer. It is warm. Do you like summer? Thank you for reading.",
+                   "Tell us what other seasons you like.")
 
     def test_reason_because_fixed(self):
         self.check("I like summer. It is warm.", "Add a reason because summer is fun.",
