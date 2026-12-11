@@ -32,6 +32,8 @@
       디베이트 용어 POI(Point of Information)는 흔한 단어 목록에 있어도, 줄 맨 앞이어도 지킨다 (2026-12-02)
       ("Gunham-do" -> "Dokdo", 사람 이름을 다른 이름으로, 이름 삭제). 철자 고치기(Japen -> Japan, GSP -> GPS)는 통과.
       문장째 되돌리는 이유: 모델이 "지우기 + 넣기" 두 덩어리로 바꾼 경우 하나만 되돌리면 글이 중복된다.
+      원문 어디에도 없는 대문자 말(흔한 단어·달·요일·호칭이 아니고 원문 말의 철자 고치기도 아님)을 문장 중간에 새로 넣어도
+      name (2026-12-11: 소문자 이름 줄 "leo AT km hoon" -> "Leo at K-Hoon", "korea" -> "Mexico", "Sea chefs" -> "Sea Sheeks")
 수정 하나만 되돌리는 것 (같은 문장의 다른 교정은 살린다):
   - korean_word: 한글 단어를 영어로 바꾸거나 지움 ("in 티카 AT" -> "in Class AT", "호날두" -> "Ronaldo")
   - quote: 따로 떨어진 따옴표만 바꾸거나 넣고 뺌 ("..." -> '...', 닫는 따옴표 지움, 문장 앞에 ' 하나 끼워 넣기).
@@ -382,6 +384,9 @@ _COMMON = {w for w in (Path(__file__).with_name("common_words.txt").read_text(en
            if not w.startswith("#")}
 COMMON_WORDS = _COMMON  # suggest_guard에서도 쓴다 (철자 제안 확인)
 _TEMPLATE = set("([<{")
+# 대문자로 쓰지만 이름이 아닌 말 (지어낸 이름 검사에서 통과): 달, 요일, 호칭, 방위 (korea -> South Korea)
+_NOT_NAMES = set("""january february march april may june july august september october november december
+monday tuesday wednesday thursday friday saturday sunday mr mrs ms dr jr sr st south north east west""".split())
 # 아포스트로피 없이 쓴 축약형 (Im -> I'm)
 _NO_APOS = {"im", "ive", "id", "ill", "youre", "theyre", "hes", "shes", "thats", "whats", "lets", "its"} | NEGATIONS
 
@@ -448,9 +453,9 @@ _PRED_ADV = {"very", "so", "really", "more", "most", "less", "least", "not", "to
 
 
 def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence: str = "",
-                c_sentence: list[str] | None = None) -> list[str]:
+                c_sentence: list[str] | None = None, c_start: frozenset = frozenset()) -> list[str]:
     """o_words / c_words: 이 수정이 속한 문장의 원문 / 첨삭 단어 집합 (소문자), o_sentence: 원문 문장,
-    c_sentence: 첨삭 문장 단어 (순서대로)"""
+    c_sentence: 첨삭 문장 단어 (순서대로), c_start: 첨삭 글에서 문장(줄) 첫 단어 위치"""
     ow, cw = [t for t, _ in o], [t for t, _ in c]
     old, new = ow[i1:i2], cw[j1:j2]
     why = []
@@ -557,6 +562,32 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
                 continue
             why.append("name")
             break
+    # 지어낸 고유명사: 원문 어디에도 없고 흔한 단어도 아닌 대문자 말을 새로 넣음 (2026-12-11 배치 id 10671389:
+    # 소문자로 쓴 이름 줄 "leo AT km hoon" -> "Leo at K-Hoon"). 위 규칙은 원문의 대문자 말만 보고, km은 흔한 단어라 못 잡았다.
+    # 통과: 대소문자만(minyoung -> Minyoung, 정렬에서 같은 말), 띄어쓰기·하이픈만(super man -> Superman, kpop -> K-pop),
+    # 원문 말의 철자 고치기(villans -> Villains, chrismas -> Christmas), 흔한 단어, 한글 (korean_word가 따로 본다)
+    # 문장 첫머리는 보지 않는다 (However, Consequently, Hello는 흔한 단어 목록에 없다: 목록은 소문자로 쓴 말만 모았다).
+    # 복수·소유격은 원형으로 (TV -> TVs, AI -> AIs), 원문 글자에 그대로 든 말은 띄어 쓴 것 (koreahealthpages -> Korea Health Pages,
+    # 415TWH -> 415 TWh), 달·요일·호칭은 이름이 아니다 (12.27 -> December 27, Mt/ -> Mr.)
+    if "name" not in why:
+        def letters(ws):
+            return re.sub(r"[^a-z0-9]", "", "".join(ws).lower())
+        if letters(old) != letters(new):
+            o_all = {t.lower() for t, _ in o}
+            o_text = letters(t for t, _ in o)
+            for j in range(j1, j2):
+                x = cw[j]
+                lx = x.lower().replace("’", "'").split("'")[0]
+                base = {lx, lx[:-1] if lx.endswith("s") else lx, lx[:-2] if lx.endswith("es") else lx}
+                if j in c_start or not x[:1].isupper() or not x[:1].isalpha() or x in ("I", "A") or \
+                        any(b in _COMMON or b in o_all or b in _NO_APOS or b in _NOT_NAMES for b in base) or \
+                        len(lx) >= 3 and any(len(b) >= 3 and b in o_text for b in base):
+                    continue
+                # 한두 글자 말과는 비교하지 않는다 (K와 I가 "한 글자 차이"로 비슷하다고 나온다)
+                if any(_close(x, w) or _same_stem(lx, w) for w in o_all if w[:1].isalpha() and len(w) > 2):
+                    continue
+                why.append("name")
+                break
     return why
 
 
@@ -677,6 +708,14 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     opcodes = align_opcodes([w.lower() for w in ow], [w.lower() for w in cw])
     ops = [op for op in opcodes if op[0] != "equal"]
 
+    # 첨삭 글에서 문장(줄) 첫 단어 위치: 문장 끝 부호나 줄바꿈 뒤 (여는 따옴표·괄호는 건너뛴다). 지어낸 이름 검사에서 뺀다
+    starts = set()
+    for k, (t, pos) in enumerate(c):
+        if k == 0 or c[k - 1][0] in _SENT_END or "\n" in corrected[c[k - 1][1] + len(c[k - 1][0]):pos] or \
+                c[k - 1][0] in "\"“'‘([" and k - 1 in starts:
+            starts.add(k)
+    c_start = frozenset(starts)
+
     # 수정 덩어리마다: 속한 문장(시작 위치 기준), 문제 종류
     delta: dict[int, int] = {}
     delta_ex: dict[int, int] = {}
@@ -710,7 +749,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         # 제외하는 말은 부정어와 따로 센다 ("except participants" -> "those who did not participate"도 뜻이 바뀐다)
         delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
         why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()),
-                          " ".join(o_sent.get(s, [])), c_seq.get(s, []))
+                          " ".join(o_sent.get(s, [])), c_seq.get(s, []), c_start)
         op_why.append(why)
         if why:
             why_by_sent.setdefault(s, set()).update(why)

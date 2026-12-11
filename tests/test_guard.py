@@ -172,6 +172,17 @@ class Revert(unittest.TestCase):
                      ("After world war II has ended, people were sad.", "After world war I has ended, people were sad.")]:
             self.check(o, c, "name")
 
+    # ---- 지어낸 고유명사 (2026-12-11 배치) ----
+    def test_lowercase_name_line_changed(self):
+        # 소문자로 쓴 이름 줄: km이 흔한 단어(킬로미터)라 대문자 이름 규칙이 못 잡았다
+        out = self.check("leo AT km hoon\nI think the prize is good.", "Leo at K-Hoon\nI think the prize is good.", "name")
+        self.assertIn("km", out)
+
+    def test_invented_proper_noun(self):
+        self.check("Try to visit korea and England.", "Try to visit Mexico and England.", "name")
+        self.check("A group called Sea chefs stopped the ships.", "A group called Sea Sheeks stopped the ships.", "name")
+        self.check("I went with my friend to the park.", "I went with my friend Minsu to the park.", "name")
+
     # ---- 결론의 주장 바꾸기, 줄을 꺾어 쓴 문장 (2026-12-10 배치) ----
     def test_conclusion_motion_word_replaced(self):
         # 반대한다면서 결론에 주제를 그대로 쓴 글: 모델이 결론 낱말을 바꿔 맞추면 안 된다 (입장 검사가 알려 준다)
@@ -265,6 +276,19 @@ class Pass(unittest.TestCase):
     def check(self, original, corrected):
         out, reverted = guard(original, corrected)
         self.assertEqual(out, corrected, f"되돌려짐: {[(e.reason, e.original) for e in reverted]}")
+
+    # ---- 고유명사 대소문자·철자·띄어쓰기 (지어낸 이름 검사가 막으면 안 되는 것, 2026-12-11) ----
+    def test_proper_noun_fixes_pass(self):
+        for o, c in [("my name is minyoung and I am in Navy2T.", "My name is Minyoung and I am in Navy 2T."),
+                     ("For example super man is born.", "For example, Superman is born."),
+                     ("I like kpop and spiderman.", "I like K-pop and Spider-Man."),
+                     ("They stop villans at chrismas.", "They stop villains at Christmas."),
+                     ("We can make TV and use the ai.", "We can make TVs and use AIs."),
+                     ("I found it on koreahealthpages.", "I found it on Korea Health Pages."),
+                     ("I went there on 12.27 with mom.", "I went there on December 27 with mom."),
+                     ("I live in korea now.", "I live in South Korea now."),
+                     ("it is good. but it is bad.", "It is good. However, it is bad.")]:
+            self.check(o, c)
 
     # ---- 비교·부정 ----
     def test_duplicate_than_removed(self):
