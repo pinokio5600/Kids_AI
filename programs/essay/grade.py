@@ -17,7 +17,7 @@ from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
-from programs.essay.terms import fix_terms
+from programs.essay.terms import fix_reason_slot, fix_terms
 
 
 class EssayScores(BaseModel):
@@ -169,6 +169,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
     # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
     corrected = fix_terms(corrected, book)
+    # 양식 문장 reason 자리 ("The most important seaxon/season is that" -> reason, programs/essay/terms.py)
+    corrected = fix_reason_slot(corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
     corrected = fix_punct(text, corrected)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)

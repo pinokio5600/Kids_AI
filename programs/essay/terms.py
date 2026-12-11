@@ -11,6 +11,8 @@ Novel/Noble Prize가 140번 나왔다. 그 교재 글에서는 "novel"을 '새�
 import re
 from difflib import SequenceMatcher
 
+from programs.essay.guard import COMMON_WORDS
+
 # 노벨 (2026-11-30 사용자 결정: Prize가 없는 것도 고치고, Nobel 뒤의 price도 Prize로)
 # 혼자 쓴 단어도 고치는 철자 (영어에 없는 말이라 노벨밖에 없다)
 _NOBEL_ALONE = {"nobble", "novle", "nobal", "nobell", "nobil", "nobel"}
@@ -80,3 +82,31 @@ def fix_terms(corrected: str, book: str | None) -> str:
         if key in b:
             corrected = fix(corrected)
     return corrected
+
+
+# 에세이 양식 "The most/next important reason is that ..."의 reason 자리 (2026-12-11 배치 id 10697888):
+# 모델이 "seaxon"을 "season"으로 고쳤고 아이가 쓴 "season"도 그대로 뒀다. 선생님 첨삭 58k에서 이 자리의 reason 오타
+# (reson, reoson, reaso, teason, readon ...)는 모두 reason으로 고쳤고, season이 이 자리에 맞게 쓰인 글은 없었다.
+# reason과 철자가 비슷한 말만 바꾼다: thing, point, lesson, motion처럼 아이가 고른 다른 말은 그대로 둔다
+_REASON_SLOT = re.compile(r"\b((?:most|next|first|second|third|last|another|final|other)\s+important\s+)"
+                          r"([A-Za-z]+)(?=\s+(?:is|was|are|were)\s+(?:that|because)\b)", re.I)
+
+
+def _reason_like(w: str) -> str | None:
+    lw = w.lower()
+    plural = lw.endswith("s") and not lw.endswith("ss")
+    stem = lw[:-1] if plural else lw
+    if stem == "reason":
+        return None
+    # "seaxon"이 0.67이다. region(0.67)처럼 있는 단어는 아이가 고른 말일 수 있어 season만 바꾼다
+    if stem == "season" or stem not in COMMON_WORDS and SequenceMatcher(None, stem, "reason").ratio() >= 0.6:
+        word = "reasons" if plural else "reason"
+        return word.capitalize() if w[:1].isupper() else word
+    return None
+
+
+def fix_reason_slot(corrected: str) -> str:
+    """양식 문장의 reason 자리에 남은 오타·잘못 고친 말 ("The most important season is that" -> reason)"""
+    def sub(m):
+        return m.group(1) + (_reason_like(m.group(2)) or m.group(2))
+    return _REASON_SLOT.sub(sub, corrected)
