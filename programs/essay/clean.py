@@ -50,6 +50,51 @@ def _drop_korean_paren(m: re.Match) -> str:
     return "" if hangul >= 2 or (hangul and hangul >= latin) else m.group(0)
 
 
+# 괄호 안 영어 양식 표시 (2026-12-11 배치 id 10708771: "my name is soobean (name) and I am in Navy 4M (class).",
+# "I like to eat button mushroom soup. (name of food)", "It taste savory. (taste)"를 모델이 지워서 아이 화면에 취소선으로 나왔다).
+# 아이가 단 괄호("intelligence (AI) assistant", "GPU (graphics processing unit).", "rationale (reason) was")는 남기려고
+# 양식 말일 때만, 그리고 대부분 자리까지 본다 (58k 원문으로 확인):
+#   - 슬롯 이름(_SLOT_WORDS): 문장 끝 부호 뒤나 줄 끝·문장 끝 부호 앞 ("soup. (name of food)", "Navy 4M (class).")
+#   - (name) (class) (name of ...): 자리 상관없이 ("soobean (name) and")
+#   - 질문 안내 (what part?) (Why?): 자리 상관없이. "what is/are ..."는 아이가 쓴 질문일 때가 있어 남긴다
+#     ("i introduce (what is the true friendship?).")
+#   - 고르기 안내 (taste/texture/smell/any other reason): 문장 끝 부호 뒤, 또는 바로 앞 말이 보기 중 하나일 때 (칸을 채움:
+#     "because of its smell (teste/texture/smell/any other reason)."). 고르지 않은 칸("It tasted (good / bad)!",
+#     "I am here to (affirm/dissent) the motion")은 지우면 문장이 깨지므로 남긴다
+# 붙여 쓴 괄호(movie(cartoon), victim(s))와 단락 제목((Rebuttal), (Conclusion))은 건드리지 않는다.
+_SLOT_WORDS = {"name", "class", "your name", "class name", "food", "taste", "sound", "smell", "texture", "reason", "job",
+               "size", "location", "month", "year", "date", "season", "country", "city", "color", "colour", "disease",
+               "place", "holiday", "tourist attraction", "famous landmark"}
+_SLOT_ANYWHERE = {"name", "class", "your name", "class name"}
+_EN_PAREN = re.compile(r"(?P<pre>[.!?]\s*|[ \t]+)\((?P<label>[A-Za-z][A-Za-z ,/'’?&.-]{0,50})\)(?=(?P<post>[ \t]*(?:[.!?]|$))?)")
+_QUESTION = re.compile(r"^(?!what (?:is|are|was|were)\b)(?:what|which|how|why|where|when|who)\b.*\?$", re.I)
+
+
+def _template_label(label: str, slot: bool, after_sentence: bool, prev: str = "") -> bool:
+    """slot: 문장 끝 부호 뒤이거나 줄 끝·문장 끝 부호 앞, after_sentence: 문장 끝 부호 뒤, prev: 괄호 바로 앞 낱말"""
+    lab = re.sub(r"\s+", " ", label.strip().lower())
+    if _QUESTION.match(lab):
+        return True
+    if lab in _SLOT_ANYWHERE or lab.startswith("name of "):
+        return True
+    if not slot:
+        return False
+    if lab in _SLOT_WORDS:
+        return True
+    parts = [p.strip() for p in lab.split("/")]
+    if len(parts) < 2 or not all(p and len(p.split()) <= 3 for p in parts):
+        return False
+    return after_sentence or prev.lower() in {w for p in parts for w in p.split()}
+
+
+def _drop_english_label(m: re.Match) -> str:
+    after_sentence = bool(m["pre"].strip())
+    prev = re.findall(r"[A-Za-z]+$", m.string[:m.start()])
+    if not _template_label(m["label"], after_sentence or m["post"] is not None, after_sentence, prev[0] if prev else ""):
+        return m.group(0)
+    return m["pre"] if m["pre"].strip() else ""
+
+
 def strip_scaffolding(text: str) -> str:
     out = []
     for line in text.splitlines():
@@ -62,6 +107,9 @@ def strip_scaffolding(text: str) -> str:
             line = re.sub(r"[\s:：\-–]+$", "", m.group(0)).strip()
         line = _EX_HINT.sub("", line)
         line = _PAREN.sub(_drop_korean_paren, line)
+        dropped = _EN_PAREN.sub(_drop_english_label, line)
+        if dropped != line:  # "its taste. (taste/texture/smell)." -> "its taste. ." 남은 부호 정리
+            line = re.sub(r"([.!?])[ \t]+[.!?](?=\s|$)", r"\1", dropped)
         if "_" in line:  # 빈칸 채우기 밑줄
             line = re.sub(r"\s*_+\s*", " ", line)
             line = re.sub(r" +([.,!?;:])", r"\1", line)
