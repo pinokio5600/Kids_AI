@@ -110,3 +110,35 @@ def fix_reason_slot(corrected: str) -> str:
     def sub(m):
         return m.group(1) + (_reason_like(m.group(2)) or m.group(2))
     return _REASON_SLOT.sub(sub, corrected)
+
+
+# 비어 있는 이름 칸 (2026-12-14 배치 id 10725514): 아이가 "my name is  and i am in navy3M"처럼 이름을 빼먹었는데
+# 모델이 "And"를 이름처럼 넣었다 ("my name is And and I am"). 원문에 "and"가 있어 안전장치(지어낸 고유명사)도 통과했다.
+# 아이 이름은 글에 없어 채울 수 없으므로 그 자리에 [your name]을 넣어 이름이 빠졌다고 알려 준다 (2026-12-14 사용자 결정:
+# 과제 양식 표시가 아니라 빠진 말을 알려 주는 첨삭). 모델이 그 자리에 넣은 말은 지우고, 아무것도 안 넣었으면 새로 넣는다.
+# 원문에서 "my name is" 바로 뒤가 and일 때만 본다 (58k 원문에 1편). "I am" / "I'm"은 "I am, proud to oppose",
+# "just as I am" 같은 아이 문장이 많아서 보지 않는다. 밑줄 양식 칸에 쓴 이름("my name is ___Jade___")은 해당하지 않는다.
+NAME_PLACEHOLDER = "[your name]"
+_NAME_IS = re.compile(r"\bmy\s+name\s+is\b", re.I)
+_EMPTY_AFTER = re.compile(r"\s+and\b", re.I)
+# 첨삭본에서 "my name is" 뒤 ~ 소문자 and 앞 (모델이 넣은 말: "And", ",", 이름 같은 말). 대문자 And는 모델이 넣은 말일 수 있어
+# 소문자 and까지 본다. 문장이 끝나거나 줄이 바뀌면(모델이 문장을 다시 쓴 것) 건드리지 않는다
+_SLOT_FILL = re.compile(r"[ \t]*([^\n.!?]{0,30}?)[ \t]*(?=\band\b)")
+
+
+def fix_name_slot(original: str, corrected: str) -> str:
+    """원문에서 비어 있던 이름 칸("my name is  and")에 [your name]을 넣는다"""
+    o = list(_NAME_IS.finditer(original))
+    empty = [bool(_EMPTY_AFTER.match(original, m.end())) for m in o]
+    if not any(empty):
+        return corrected
+    c = list(_NAME_IS.finditer(corrected))
+    if len(c) != len(o):  # 모델이 이름 문장을 지우거나 합쳤으면 어느 칸인지 모른다
+        return corrected
+    for m, is_empty in reversed(list(zip(c, empty))):
+        if not is_empty:
+            continue
+        f = _SLOT_FILL.match(corrected, m.end())
+        if f:
+            corrected = f"{corrected[:m.end()]} {NAME_PLACEHOLDER} {corrected[f.end():]}"
+    return corrected
