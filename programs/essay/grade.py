@@ -14,6 +14,7 @@ from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, Si
                                    build_suggestion_messages, suggestion_band)
 from programs.essay.punct import fix_punct
 from programs.essay.render import render
+from programs.essay.salvage import retry_problem, salvage_reverted
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
@@ -42,6 +43,8 @@ class EssayResponse(BaseModel):
     retried: list[dict] = []
     # 재첨삭 전 1차 첨삭에서 안전장치가 되돌린 수정 (reverted_edits는 재첨삭 뒤 최종). 배치 검토용 (programs/essay/details.py)
     first_reverted: list[RevertedEdit] = []
+    # 되돌린 문장에서 살린 작은 교정 [{original, attempt, salvaged}] (2026-12-14). 배치 검토용
+    salvaged: list[dict] = []
 
 
 def _shouted(original: str, fixed: str) -> bool:
@@ -82,7 +85,10 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
     if len(fixed) != len(targets):
         return corrected, reverted, []
     new = corrected
-    fixed = [f.strip() if f.strip() and not _shouted(o, f) else o for o, f in zip(targets, fixed)]
+    attempts = [f.strip() for f in fixed]
+    # 재첨삭만 따로 보는 검사 (programs/essay/salvage.py retry_problem): 내용어 순서가 바뀌거나 새 사람 주어를 넣으면 버린다
+    problems = [None if not f or _shouted(o, f) else retry_problem(o, f) for o, f in zip(targets, attempts)]
+    fixed = [f if f and not _shouted(o, f) and not p else o for o, f, p in zip(targets, attempts, problems)]
     for o, f in zip(targets, fixed):
         if f != o:
             new = new.replace(o, f, 1)
@@ -90,8 +96,8 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
     def norm(x):
         return " ".join(x.split()).lower()
     still = {norm(e.original) for e in new_reverted}
-    log = [{"original": o, "retry": f, "kept": f != o and norm(o) not in still}
-           for o, f in zip(targets, fixed)]
+    log = [{"original": o, "retry": a or o, "kept": f != o and norm(o) not in still, **({"rejected": p} if p else {})}
+           for o, a, f, p in zip(targets, attempts, fixed, problems)]
     return new_corrected, new_reverted, log
 
 
@@ -167,6 +173,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected, reverted = guard(text, model_out)
     first_reverted = reverted
     corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
+    # 원문으로 남은 문장에서 안전한 작은 교정(철자·꼴·띄어쓰기·대소문자·관사·쉼표)만 살린다 (programs/essay/salvage.py)
+    corrected, salvaged = salvage_reverted(corrected, first_reverted, reverted, retried)
     # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
     corrected = fix_terms(corrected, book)
     # 양식 문장 reason 자리 ("The most important seaxon/season is that" -> reason, programs/essay/terms.py)
@@ -218,4 +226,5 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         model=model,
         retried=retried,
         first_reverted=first_reverted,
+        salvaged=salvaged,
     )

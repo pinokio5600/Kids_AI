@@ -38,7 +38,7 @@ def _reasons(s: str) -> str:
 
 def details_html(d: dict | None) -> str:
     """안전장치가 막은 수정과 재첨삭 (data/essay/batch_details, programs/essay/details.py). 아무 일 없으면 빈 칸"""
-    if not d or not (d["first_reverted"] or d["retried"] or d["reverted"]):
+    if not d or not (d["first_reverted"] or d["retried"] or d["reverted"] or d.get("salvaged")):
         return ""
     e = html.escape
     parts = []
@@ -48,7 +48,9 @@ def details_html(d: dict | None) -> str:
         parts.append("<h4>1차 첨삭에서 안전장치가 막은 수정</h4><table><tr><th>이유</th><th>원문</th>"
                      f"<th>모델이 고치려던 문장 (적용 안 됨)</th></tr>{rows}</table>")
     if d["retried"]:
-        rows = "".join(f"<tr><td>{'살림' if x['kept'] else '버림 (원문 유지)'}</td><td>{e(x['original'])}</td>"
+        rej = {"reordered": " - 내용어 순서 바뀜", "new_person": " - 새 주어"}
+        rows = "".join(f"<tr><td>{'살림' if x['kept'] else '버림 (원문 유지)'}{rej.get(x.get('rejected'), '')}</td>"
+                       f"<td>{e(x['original'])}</td>"
                        f"<td>{e(x['retry'])}</td></tr>" for x in d["retried"])
         parts.append("<h4>재첨삭</h4><table><tr><th>결과</th><th>보낸 문장</th><th>재첨삭 결과</th></tr>"
                      f"{rows}</table>")
@@ -57,6 +59,11 @@ def details_html(d: dict | None) -> str:
                        f"<td class='bad'>{e(x['corrected'])}</td></tr>" for x in d["reverted"])
         parts.append("<h4>최종으로 되돌린 수정</h4><table><tr><th>이유</th><th>원문</th>"
                      f"<th>모델이 고치려던 문장 (적용 안 됨)</th></tr>{rows}</table>")
+    if d.get("salvaged"):
+        rows = "".join(f"<tr><td>{e(x['original'])}</td><td>{e(x['attempt'])}</td><td>{e(x['salvaged'])}</td></tr>"
+                       for x in d["salvaged"])
+        parts.append("<h4>되돌린 문장에서 살린 작은 교정</h4><table><tr><th>원문</th><th>모델이 고치려던 문장</th>"
+                     f"<th>아이 화면 (철자·꼴·띄어쓰기·대소문자·관사·쉼표만)</th></tr>{rows}</table>")
     src = {"batch": "배치", "redo": "다시 첨삭(essay_redo)"}.get(d["source"], d["source"])
     note = " · <b>dry-run으로 재현한 기록 (DB 저장본과 다를 수 있음)</b>" if d["dry_run"] or not d["saved"] else ""
     return f"""

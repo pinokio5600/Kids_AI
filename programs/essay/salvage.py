@@ -1,0 +1,299 @@
+"""되돌린 문장 다루기 (2026-12-14 사용자 요청: 뜻을 바꾸는 수정은 막고, 작은 교정은 살린다).
+
+1) 재첨삭 결과 검사 (retry_problem): 재첨삭은 문장만 따로 떼어 모델에 보내서, 모델이 앞뒤 글 없이 뜻을 짐작한다.
+   안전장치(guard.py)는 부정어·새 내용어·이름 같은 표면만 봐서 아래 둘을 못 잡았다 (배치 기록 2026-12-04~12-14):
+   - 아이가 쓴 내용어의 순서가 바뀜: "makes scientists do the research harder" -> "makes doing research harder for
+     scientists" (뜻이 거꾸로, 12-14 id 10653861), "we give for drink oil and eat electricity" -> "we use oil for
+     drinking and electricity for eating"
+   - 원문에 없던 사람 주어를 넣음: "because do not need food or water" -> "because we do not need ..." (주어는 AI 펫,
+     12-14 id 10703789). I(Ii, l 고치기)와 it("that it is not cute")은 보지 않는다
+   걸리면 재첨삭을 버리고 원문을 둔다 (아래 되살리기는 한다). 아이가 같은 사람(their 등)을 이미 쓴 문장은 보지 않는다.
+
+2) 되살리기 (salvage): 안전장치가 문장째 되돌리면 그 문장의 맞는 작은 교정("centerd -> centered", "it have ->
+   it has")까지 사라져 아이 화면에 틀린 곳이 없는 것처럼 보였다. 원문으로 남은 문장마다 모델이 시도한 문장
+   (재첨삭, 없으면 1차 첨삭)과 맞대어 아래 교정만 원문에 적용한다:
+   - 단어 하나 -> 비슷한 철자·꼴의 단어 하나 (centerd -> centered, book -> books, have -> has, is -> are, a -> an)
+   - 띄어쓰기만 (theprevious -> the previous, out side -> outside), 대소문자 (i -> I, korea -> Korea)
+   - 관사 a/an/the와 쉼표 넣고 빼기, 문장 끝 부호 넣기, 겹친 문장부호 빼기 (??)
+   부정어·agree/disagree·좋다/나쁘다 단어, 숫자, 한글, 따옴표가 걸린 수정은 살리지 않는다 (철자가 비슷해도
+   agree -> disagree는 뜻이 뒤집힌다). 살린 문장이 안전장치를 다시 통과할 때만 쓴다.
+
+가린 비교 (2026-12-14, 배치 기록·평가셋 모델 출력에서 지금과 달라지는 91문장): 새 쪽 83, 지금 쪽 4, 같음 4.
+지금 쪽이 나은 것: 재첨삭 규칙이 맞는 교정을 버린 3 ("allow us to read", "So they can enjoy", "they may take
+their dog" -> 마지막은 their 예외로 고침), 단수로 바꾼 1 ("my opponents" -> "my opponent").
+"""
+import re
+
+from programs.essay.align import opcodes
+from programs.essay.guard import (_FUNCTION, _HANGUL, _QUOTES, _SENT_END, _TOKEN, COMMON_WORDS, DEBATE_TERMS,
+                                  SENTENCE_RULES, _close, _is_neg, _pol, _same_stem, guard)
+
+# ---- 1) 재첨삭 결과 검사 ----
+_PERSON = {"we", "us", "you", "he", "she", "they", "them", "him", "her"}
+
+
+def _words(s: str) -> list[str]:
+    return [w.lower() for w in re.findall(r"[A-Za-z]+(?:['’][A-Za-z]+)?", s)]
+
+
+def _content(s: str) -> list[str]:
+    # 두 글자 이하는 보지 않는다 ("Ii"가 "AI"와 철자가 비슷하다고 짝지어졌다)
+    return [w for w in _words(s) if w not in _FUNCTION and w not in _PERSON and len(w) > 2]
+
+
+def _like(a: str, b: str) -> bool:
+    return a == b or _close(a, b) or _same_stem(a, b)
+
+
+def reordered(original: str, fixed: str) -> bool:
+    """원문 내용어를 고친 문장에서 앞에서부터 찾아, 순서가 뒤집히면 True"""
+    r = _content(fixed)
+    used, pos = set(), []
+    for w in _content(original):
+        j = next((k for k, x in enumerate(r) if k not in used and _like(w, x)), None)
+        if j is not None:
+            used.add(j)
+            pos.append(j)
+    return any(b < a for a, b in zip(pos, pos[1:]))
+
+
+def new_person(original: str, fixed: str) -> list[str]:
+    """원문에 없던 사람 주어를 새로 넣었으면 그 말들. 대명사를 바꾼 것("it are" -> "they are")은 넣은 것이 아니라
+    대명사 수가 늘었을 때만 본다"""
+    ow, fw = _words(original), _words(fixed)
+    pron = _PERSON | {"i", "it"}
+    if sum(w in pron for w in fw) <= sum(w in pron for w in ow):
+        return []
+    o = set(ow)
+    # 아이가 같은 사람을 이미 쓴 문장은 그 주어를 채운 것이다 ("may take their dog" -> "they may take their dog")
+    used = [g for g in _PERSONS if g & o]
+    return sorted({w for w in fw if w in _PERSON and w not in o and not any(w in g for g in used)})
+
+
+def retry_problem(original: str, fixed: str) -> str | None:
+    """재첨삭을 버릴 이유 (없으면 None)"""
+    if reordered(original, fixed):
+        return "reordered"
+    if new_person(original, fixed):
+        return "new_person"
+    return None
+
+
+# ---- 2) 되살리기 ----
+# 서로 바꿔 써도 되는 꼴 (철자가 비슷하지 않아도 문법 교정이다)
+_FORMS = [{"is", "are", "was", "were", "am", "be", "been"}, {"have", "has", "had"}, {"do", "does", "did"},
+          {"a", "an"}, {"this", "these"}, {"that", "those"}, {"it's", "its"}, {"there", "their", "they're"},
+          {"your", "you're"}, {"to", "too"}, {"then", "than"}, {"much", "many"}]
+_ARTICLES = {"a", "an", "the"}
+_PREPS = {"in", "on", "at", "of", "for", "to", "from", "with", "by", "about", "into", "onto", "as"}
+# 58k 선생님 첨삭에 되살리기를 돌려 본 결과 (2026-12-14): 철자가 비슷해도 뜻이 바뀌는 짝이 있었다
+# (able -> unable, unimportant -> important, he -> she, our -> your, would -> could, equality -> equity, movie -> move)
+_NEG_PREFIX = ("un", "in", "im", "ir", "il", "dis", "non", "mis")
+_PERSONS = [{"i", "me", "my", "mine"}, {"we", "us", "our", "ours"}, {"you", "your", "yours"}, {"he", "him", "his"},
+            {"she", "her", "hers"}, {"they", "them", "their", "theirs"}, {"it", "its", "it's"}]
+_MODALS = {"would", "could", "should", "will", "can", "might", "must", "may", "shall"}
+_MODAL_PAIRS = [{"will", "would"}, {"can", "could"}, {"shall", "should"}, {"may", "might"}]
+
+
+def _lev1(a: str, b: str) -> bool:
+    """한 글자 넣기·빼기·바꾸기·맞바꾸기 차이"""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return a == b
+    if len(a) == len(b):
+        d = [k for k in range(len(a)) if a[k] != b[k]]
+        return len(d) == 1 or len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]]
+    if len(a) > len(b):
+        a, b = b, a
+    return any(b[:k] + b[k + 1:] == a for k in range(len(b)))
+
+
+def _meaning_swap(a: str, b: str) -> bool:
+    """철자가 비슷해도 뜻이 바뀌는 바꿈 (a, b는 소문자)"""
+    for p in _NEG_PREFIX:  # 부정 접두사 붙이기·떼기 (원문이 오타여도: unabel -> able)
+        for x, y in ((a, b), (b, a)):
+            if x.startswith(p) and not y.startswith(p) and len(x) - len(p) >= 3 and \
+                    (x[len(p):] == y or _close(x[len(p):], y)):
+                return True
+    pa = next((k for k, g in enumerate(_PERSONS) if a in g), None)
+    pb = next((k for k, g in enumerate(_PERSONS) if b in g), None)
+    if pa is not None and pb is not None and pa != pb:
+        return True
+    if a in _MODALS and b in _MODALS:
+        return not any(a in g and b in g for g in _MODAL_PAIRS)
+    # 둘 다 있는 말: 같은 말의 꼴, 관사끼리, 전치사끼리, 한 글자 차이(fist -> first, form -> from)만
+    if a in COMMON_WORDS and b in COMMON_WORDS and not _same_stem(a, b) and \
+            not any(a in g and b in g for g in _FORMS) and not (a in _ARTICLES and b in _ARTICLES) and \
+            not (a in _PREPS and b in _PREPS) and not _lev1(a, b):
+        return True
+    return False
+
+
+def _risky(w: str) -> bool:
+    """살리면 안 되는 말: 부정어·agree/disagree, 좋다/나쁘다, 숫자, 한글, 따옴표, 디베이트 용어"""
+    return _is_neg(w) or _pol(w) is not None or any(ch.isdigit() for ch in w) or bool(_HANGUL.search(w)) or \
+        w in _QUOTES or w.lower() in DEBATE_TERMS
+
+
+def _is_word(w: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z]+(?:['’][A-Za-z]+)*", w))
+
+
+def _safe(old: list[str], new: list[str], at_end: bool, prev: str | None) -> bool:
+    if any(map(_risky, old + new)):
+        return False
+    if _safe_one(old, new, at_end, prev):
+        return True
+    # 모델이 여러 말을 한 덩어리로 고친 것 ("it have electric" -> "it has electricity", "irst le" -> "first, let"):
+    # 앞에서부터 짝지어 짝마다 안전하면 덩어리째 살린다. 하나라도 안 되면 덩어리째 원문
+    i = j = 0
+    while i < len(old) or j < len(new):
+        # 띄어쓰기 짝을 먼저 본다 ("theprevious"가 "the"와 앞글자가 같다고 짝지어지지 않게)
+        if i < len(old) and j + 1 < len(new) and _safe_one(old[i:i + 1], new[j:j + 2], False, None):
+            i, j = i + 1, j + 2
+        elif j < len(new) and i + 1 < len(old) and _safe_one(old[i:i + 2], new[j:j + 1], False, None):
+            i, j = i + 2, j + 1
+        elif i < len(old) and j < len(new) and _safe_one(old[i:i + 1], new[j:j + 1], False, None):
+            i, j = i + 1, j + 1
+        elif j < len(new) and (new[j] == "," or new[j].lower() in _ARTICLES and new[j] != "A"):
+            j += 1
+        elif i < len(old) and (old[i] == "," or old[i].lower() in _ARTICLES and old[i] != "A"):
+            i += 1
+        elif i >= len(old) and at_end and all(x in _SENT_END for x in new[j:]):
+            j = len(new)
+        else:
+            return False
+    return True
+
+
+def _safe_one(old: list[str], new: list[str], at_end: bool, prev: str | None) -> bool:
+    if len(old) == 1 and len(new) == 1:
+        a, b = old[0], new[0]
+        if _is_word(a) and _is_word(b):
+            la, lb = a.lower(), b.lower()
+            if _meaning_swap(la, lb):
+                return False
+            # 앞에 다른 말이 붙은 것은 철자 교정이 아니다 ("watching" -> "makeswatching")
+            if la != lb and (lb.endswith(la) and len(lb) - len(la) > 1 or la.endswith(lb) and len(la) - len(lb) > 1):
+                return False
+            return la == lb or _close(la, lb) or _same_stem(la, lb) or any(la in s and lb in s for s in _FORMS) or \
+                la in _ARTICLES and lb in _ARTICLES or la in _PREPS and lb in _PREPS
+        return False
+    # 띄어쓰기만 바뀜 (theprevious -> the previous, out side -> outside)
+    if old and new and all(map(_is_word, old + new)) and len(old) != len(new) and \
+            "".join(old).lower() == "".join(new).lower():
+        return True
+    # 관사·쉼표 넣고 빼기. 대문자 "A"는 문장 첫머리에서만 관사로 본다 (중간에서는 이름: "A country and B country")
+    if all(x.lower() in _ARTICLES and (x != "A" or prev is None or prev in _SENT_END) or x == ","
+           for x in old + new) and (not old or not new):
+        return True
+    # 문장 끝 부호 넣기 (문장 중간에 넣으면 문장이 나뉜다)
+    if not old and at_end and all(x in _SENT_END for x in new):
+        return True
+    # 겹친 문장부호 빼기 ("crunchy.??" -> "crunchy.")
+    if not new and old and all(x in _SENT_END for x in old) and prev in _SENT_END:
+        return True
+    return False
+
+
+def _upper_ok(ow: list[str], cw: list[str], i: int, j: int) -> bool:
+    """대문자로 올린 것을 살릴지: 문장 첫 말, I, 약어(AI, USA), 흔한 낱말이 아닌 이름(korea, eunchae)만.
+    58k 선생님 첨삭에는 문장 중간의 흔한 말을 올린 것이 꽤 있었다 ("with The motion", "And If", "And Skilled")"""
+    w = cw[j]
+    return i == 0 or ow[i - 1] in _SENT_END or w == "I" or w[:2] in ("I'", "I’") or \
+        len(w) > 1 and w.isupper() or w.lower() not in COMMON_WORDS or \
+        j > 0 and cw[j - 1][:1].isupper() and cw[j - 1].lower() not in COMMON_WORDS  # 이름의 뒷말 (Nobel Prize)
+
+
+def salvage(original: str, attempt: str) -> str:
+    """원문 문장에 attempt의 안전한 교정만 적용한 문장. 살릴 것이 없거나 안전장치에 걸리면 원문 그대로"""
+    o = [(m.group(), m.start()) for m in _TOKEN.finditer(original)]
+    c = [(m.group(), m.start()) for m in _TOKEN.finditer(attempt)]
+    if not o or not c:
+        return original
+    ow, cw = [t for t, _ in o], [t for t, _ in c]
+
+    def span(toks, text, i, j):
+        if i >= j:
+            return ""
+        end = toks[j][1] if j < len(toks) else len(text)
+        return text[toks[i][1]:end]
+
+    out = [original[:o[0][1]]]
+    for op, i1, i2, j1, j2 in opcodes([w.lower() for w in ow], [w.lower() for w in cw]):
+        if op == "equal":
+            # 대소문자: 올린 것은 문장 첫 말·I·약어·이름만 살린다 (i -> I, korea -> Korea, ai -> AI). 내린 것은 문장 첫 말이 아니고, 모델이 그 바로 뒤에
+            # 마침표를 넣지 않았을 때만 ("nevy3M Today i" -> "Navy 3M today. I"는 문장 경계를 옮긴 것)
+            for x in range(i2 - i1):
+                i, j = i1 + x, j1 + x
+                keep_new = ow[i] != cw[j] and not _risky(ow[i]) and (
+                    cw[j][:1].isupper() and _upper_ok(ow, cw, i, j) or
+                    not cw[j][:1].isupper() and i > 0 and ow[i - 1] not in _SENT_END and
+                    not (j + 1 < len(cw) and cw[j + 1] in _SENT_END and (i + 1 >= len(ow) or ow[i + 1] not in _SENT_END)))
+                piece = span(o, original, i, i + 1)
+                out.append(cw[j] + piece[len(ow[i]):] if keep_new else piece)
+            continue
+        old, new = ow[i1:i2], cw[j1:j2]
+        prev = ow[i1 - 1] if i1 > 0 else None
+        if _safe(old, new, at_end=i2 >= len(ow), prev=prev):
+            text = span(c, attempt, j1, j2)
+            if new and j1 > 0:
+                # 앞 띄어쓰기는 모델 문장을 따른다 ("house, believe" -> "house believes"가 "housebelieves"로,
+                # "'Mona Lisa' which" -> "'Mona Lisa', which"가 "'Mona Lisa' , which"로 붙거나 띄어지지 않게)
+                cur = "".join(out)
+                if attempt[c[j1][1] - 1].isspace():
+                    if cur and not cur[-1].isspace():
+                        text = " " + text
+                elif cur[-1:].isspace():
+                    out = [cur.rstrip()]
+            if i2 < len(o) and text and not text[-1].isspace() and original[o[i2][1] - 1:o[i2][1]].isspace():
+                text += " "  # 원문은 다음 말 앞이 띄어져 있다
+            if not new and out and i2 < len(o):
+                # 지운 자리: 원문에서 다음 말 앞 공백 처리 (앞에 붙은 공백이 두 번 생기지 않게).
+                # 붙은 쉼표를 뺄 때는 모델처럼 띄운다 ("that,we" -> "that we"가 "thatwe"로 붙지 않게)
+                text = ""
+                cur = "".join(out)
+                if 0 < j1 < len(c) and attempt[c[j1][1] - 1].isspace() and cur and not cur[-1].isspace():
+                    text = " "
+            out.append(text)
+        else:
+            out.append(span(o, original, i1, i2))
+    fixed = re.sub(r"[ \t]{2,}", " ", "".join(out))
+    fixed = re.sub(r"(?<=\w)\s+([,.!?;:])", r"\1", fixed)
+    if ",," not in re.sub(r"\s", "", original):
+        fixed = re.sub(r",(\s*,)+", ",", fixed)  # 이미 있는 쉼표 옆에 쉼표를 넣지 않게
+    if not original[-1:].isspace():
+        fixed = fixed.rstrip()  # 끝 부호를 지운 자리에 공백이 남지 않게 ("country. ." -> "country.")
+    if fixed == original:
+        return original
+    _, rev = guard(original, fixed)
+    return original if rev else fixed
+
+
+def _norm(x: str) -> str:
+    return " ".join(x.split()).lower()
+
+
+def salvage_reverted(corrected: str, first_reverted: list, final_reverted: list, retried: list[dict]
+                     ) -> tuple[str, list[dict]]:
+    """원문으로 남은 문장마다 안전한 작은 교정만 살린다. 돌려주는 것: 첨삭본, 기록 [{original, attempt, salvaged}]"""
+    cands: dict[str, tuple[str, str]] = {}
+    for e in list(first_reverted) + list(final_reverted):
+        reasons = set(e.reason.split(", "))
+        # 한글 문장 삭제(korean)는 문장째: 모델이 한글을 지우고 뜻을 옮겨 쓴 문장이라 살릴 교정이 없다
+        if reasons & set(SENTENCE_RULES) and "korean" not in reasons:
+            cands.setdefault(_norm(e.original), (e.original.strip(), e.corrected))
+    for x in retried:  # 재첨삭이 있으면 그쪽이 아이 말에 더 가깝다 (엄격한 지시)
+        if not x["kept"] and x.get("retry") and _norm(x["retry"]) != _norm(x["original"]):
+            k = _norm(x["original"])
+            if k in cands:
+                cands[k] = (cands[k][0], x["retry"])
+    log = []
+    for o, attempt in cands.values():
+        m = re.search(r"\s+".join(map(re.escape, o.split())), corrected) if o else None
+        if not m:
+            continue  # 재첨삭으로 이미 고쳐졌거나 자리를 못 찾음
+        s = salvage(m.group(), attempt)
+        if s != m.group():
+            corrected = corrected[:m.start()] + s + corrected[m.end():]
+            log.append({"original": m.group(), "attempt": attempt, "salvaged": s})
+    return corrected, log

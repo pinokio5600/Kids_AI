@@ -30,6 +30,7 @@ def _write(essay_id: int, res, source: str, saved: bool, dry_run: bool) -> None:
         "first_reverted": [e.model_dump() for e in res.first_reverted],
         "retried": res.retried,
         "reverted": [e.model_dump() for e in res.reverted_edits],
+        "salvaged": getattr(res, "salvaged", []),
     }
     path = DETAILS_DIR / f"{now:%Y-%m-%d}.jsonl"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

@@ -1,0 +1,104 @@
+"""되돌린 문장 다루기(programs/essay/salvage.py) 회귀 테스트.
+
+실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
+예문은 실제 학생 글이 아니라 배치·58k 검사에서 나온 경우를 재현하도록 만든 문장이다.
+"""
+import unittest
+
+from programs.essay.salvage import retry_problem, salvage
+
+
+class RetryProblem(unittest.TestCase):
+    def test_content_words_reordered(self):
+        # 어순을 바꿔 뜻이 거꾸로 됨 (더 열심히 연구하게 함 -> 연구를 어렵게 함)
+        self.assertEqual(retry_problem("This culture makes teachers do the work harder.",
+                                       "This culture makes doing work harder for teachers."), "reordered")
+
+    def test_new_person_subject(self):
+        self.assertEqual(retry_problem("Robots are good because do not need sleep.",
+                                       "Robots are good because we do not need sleep."), "new_person")
+
+    def test_subject_already_in_sentence_is_fine(self):
+        # 아이가 their를 썼으면 빠진 주어 they를 채운 것은 지어낸 것이 아니다
+        self.assertIsNone(retry_problem("For example, may walk their dog every day.",
+                                        "For example, they may walk their dog every day."))
+
+    def test_fixing_i_is_fine(self):
+        self.assertIsNone(retry_problem("Ii like dogs becaus they are cute.", "I like dogs because they are cute."))
+
+    def test_plain_fix_is_fine(self):
+        self.assertIsNone(retry_problem("She have two cat and it are cute.", "She has two cats and they are cute."))
+
+
+class Salvage(unittest.TestCase):
+    def same(self, original, attempt):
+        self.assertEqual(salvage(original, attempt), original)
+
+    # ---- 살리는 것 ----
+    def test_spelling_kept_meaning_change_dropped(self):
+        self.assertEqual(salvage("This centerd culture makes teachers do the work harder.",
+                                 "This centered culture makes doing work harder for teachers."),
+                         "This centered culture makes teachers do the work harder.")
+
+    def test_verb_form_kept_invented_words_dropped(self):
+        self.assertEqual(salvage("Because we give for drink milk so it have electric.",
+                                 "Because we use milk for drinking, so it has electricity."),
+                         "Because we give for drink milk so it has electricity.")
+
+    def test_case_spacing_articles(self):
+        self.assertEqual(salvage("hello, i like dog and theprevious cat.", "Hello, I like the dog and the previous cat."),
+                         "Hello, I like the dog and the previous cat.")
+
+    # ---- 살리지 않는 것 ----
+    def test_negation_not_salvaged(self):
+        self.assertEqual(salvage("Ai pets are better than real pets.", "AI pets are not better than real pets."),
+                         "AI pets are better than real pets.")
+
+    def test_agree_disagree_not_salvaged(self):
+        self.same("I agree with the motion.", "I disagree with the motion.")
+
+    def test_person_swap_not_salvaged(self):
+        self.same("He is my best friend.", "She is my best friend.")
+
+    def test_letter_name_a_is_not_article(self):
+        # "A country and B country"의 A는 관사가 아니다
+        out = salvage("There is A country and B country.", "There are country A and country B.")
+        self.assertIn("A country and B country", out)
+
+    def test_glued_prefix_is_not_spelling(self):
+        self.same("This alone, watching movies is fun.", "This alone makeswatching movies is fun.")
+
+    # ---- 띄어쓰기 ----
+    def test_removed_comma_keeps_space(self):
+        self.assertEqual(salvage("We should stop violence, and help people.", "We should stop violence and help people."),
+                         "We should stop violence and help people.")
+        self.assertEqual(salvage("I think that,we can win.", "I think that we can win."), "I think that we can win.")
+
+    def test_removed_comma_before_verb_fix(self):
+        self.assertEqual(salvage("I think this house, believe it.", "I think this house believes it."),
+                         "I think this house believes it.")
+
+    def test_inserted_comma_after_quote(self):
+        self.assertEqual(salvage("We saw the 'Mona Lisa' which was old.", "We saw the 'Mona Lisa', which was old."),
+                         "We saw the 'Mona Lisa', which was old.")
+
+    def test_no_double_comma(self):
+        self.assertNotIn(",,", salvage("Second, korea is safe.", "Next,, Korea is safe."))
+
+    def test_no_trailing_space(self):
+        self.assertEqual(salvage("I like Features of my country. .", "I like features of my country."),
+                         "I like features of my country.")
+
+    # ---- 대소문자 ----
+    def test_mid_sentence_common_word_not_uppercased(self):
+        self.same("I disagree with the motion.", "I disagree with The motion.")
+        self.same("And when you go home, you sleep.", "And When you go home, you sleep.")
+
+    def test_names_uppercased(self):
+        self.assertEqual(salvage("I live in korea and use ai.", "I live in Korea and use AI."),
+                         "I live in Korea and use AI.")
+        self.assertEqual(salvage("He won the nobel prize.", "He won the Nobel Prize."), "He won the Nobel Prize.")
+
+
+if __name__ == "__main__":
+    unittest.main()
