@@ -28,12 +28,36 @@ _MARKER = re.compile(
 
 # 줄 전체를 지우는 패턴
 _DROP_LINE = [
-    re.compile(r"^\s*[<〈\[(（]?\s*topic\s*[)）\]〉>]?\s*[:：].*$", re.I),                 # Topic : ...
     re.compile(r"\bminute[\s-]+speech\b|\bsemester\b.*\bspeech\b", re.I),                  # 2025 Spring Semester 3-minute speech
     re.compile(r"introduce yourself to everyone", re.I),                                   # 과제 안내문
     re.compile(r"^\s*ex\)", re.I),                                                         # ex) Hi. I'm Tim ...
     re.compile(r"^[\s\d.,:()/~\-가-힣]*[가-힣][\s\d.,:()/~\-가-힣]*$"),                      # 한글로만 된 안내 줄
 ]
+# Topic 줄: 주제만 지우고, 같은 줄에 이어 쓴 본문은 남긴다 (2026-12-14 배치 id 10724680:
+# "Topic:The food I like Hello,my name is ... and l am in Nay2m."에서 자기소개 문장까지 줄째 지워져 아이 화면에서 사라졌다).
+# 본문 시작: 인사말(Hello / Hi / My name is / Good morning), 또는 주제 문장 뒤의 질문이 아닌 문장.
+# 주제에 딸린 질문("...color? Why?", "...live on Mars? If possible, would you move to Mars?")은 주제로 본다 (58k 원문 확인).
+_TOPIC_HEAD = re.compile(r"^\s*[<〈\[(（]?\s*topic\s*[)）\]〉>]?\s*[:：]", re.I)
+_GREETING = re.compile(r"\b(?:hello|hi|hey|good\s+(?:morning|afternoon|evening)|my\s+name\s+is)(?=[\s,.!]|$)", re.I)
+_SENT_BREAK = re.compile(r"[.?!]+[\"”’')\]]*\s+(?=[A-Z\"“])")
+
+
+def _after_topic(line: str) -> str:
+    """Topic 줄에서 주제 뒤에 이어 쓴 본문 (없으면 "")"""
+    rest = line[_TOPIC_HEAD.match(line).end():]
+    g = _GREETING.search(rest)
+    if g and g.start() > 0:
+        return rest[g.start():].strip()
+    m = _SENT_BREAK.search(rest)
+    if m:
+        tail = rest[m.end():].strip()
+        # 물음표를 빠뜨린 짧은 질문("...color? Why")도 주제로 본다
+        if len(tail.split()) >= 3 and \
+                any(not x.rstrip("\"”’') ]").endswith("?") for x in re.split(r"(?<=[.?!])\s+", tail) if x.strip()):
+            return tail
+    return ""
+
+
 # 단락 제목 뒤에 붙은 안내문: "[Body] ? Animals' appearance, ..."  "[Body] - ex) ..."
 _HINT_AFTER_MARKER = re.compile(r"^\s*(?:[?\-–]|ex\))", re.I)
 # 보기 힌트: "[ex)great/beautiful]"
@@ -100,6 +124,10 @@ def strip_scaffolding(text: str) -> str:
     for line in text.splitlines():
         if any(p.search(line) for p in _DROP_LINE):
             continue
+        if _TOPIC_HEAD.match(line):
+            line = _after_topic(line)
+            if not line:
+                continue
         m = _MARKER.match(line)
         if m and _HINT_AFTER_MARKER.match(line[m.end():]):
             # 단락 제목 + 과제 안내문: 안내문만 지우고 제목은 남긴다

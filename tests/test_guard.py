@@ -183,6 +183,18 @@ class Revert(unittest.TestCase):
         self.check("A group called Sea chefs stopped the ships.", "A group called Sea Sheeks stopped the ships.", "name")
         self.check("I went with my friend to the park.", "I went with my friend Minsu to the park.", "name")
 
+    def test_invented_name_next_to_glued_class(self):
+        # 숫자와 붙은 말의 글자 부분 비교(2026-12-14)가 다른 이름을 통과시키면 안 된다
+        self.check("I live in seoul2 and like Busan.", "I live in Seoul 2 and like Tokyo.", "name")
+
+    def test_reverted_sentence_keeps_case_fixes(self):
+        # 되돌린 문장에서도 대소문자 교정은 남는다 (Ai -> AI, Dangerous -> dangerous). 원문 글자로 돌리는 규칙은
+        # 58k에서 잃는 교정이 더 많아 넣지 않았다 (2026-12-14)
+        out = self.check("Ai pets are better than real pets.", "AI pets are not better than real pets.", "negation")
+        self.assertEqual(out, "AI pets are better than real pets.")
+        out = self.check("Second, Dangerous jobs are good.", "Second, dangerous jobs are not good.", "negation")
+        self.assertEqual(out, "Second, dangerous jobs are good.")
+
     # ---- 결론의 주장 바꾸기, 줄을 꺾어 쓴 문장 (2026-12-10 배치) ----
     def test_conclusion_motion_word_replaced(self):
         # 반대한다면서 결론에 주제를 그대로 쓴 글: 모델이 결론 낱말을 바꿔 맞추면 안 된다 (입장 검사가 알려 준다)
@@ -280,6 +292,9 @@ class Pass(unittest.TestCase):
     # ---- 고유명사 대소문자·철자·띄어쓰기 (지어낸 이름 검사가 막으면 안 되는 것, 2026-12-11) ----
     def test_proper_noun_fixes_pass(self):
         for o, c in [("my name is minyoung and I am in Navy2T.", "My name is Minyoung and I am in Navy 2T."),
+                     # 숫자와 붙여 쓴 반 이름 오타 (2026-12-14 배치)
+                     ("Hello,my name is mina and l am in Nay2m.", "Hello, my name is Mina and I am in Navy 2M."),
+                     ("and Iam in nevy3M Today i will talk.", "And I am in Navy 3M. Today I will talk."),
                      ("For example super man is born.", "For example, Superman is born."),
                      ("I like kpop and spiderman.", "I like K-pop and Spider-Man."),
                      ("They stop villans at chrismas.", "They stop villains at Christmas."),

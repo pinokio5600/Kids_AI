@@ -11,7 +11,7 @@ Novel/Noble Prize가 140번 나왔다. 그 교재 글에서는 "novel"을 '새�
 import re
 from difflib import SequenceMatcher
 
-from programs.essay.guard import COMMON_WORDS
+from programs.essay.guard import COMMON_WORDS, _close
 
 # 노벨 (2026-11-30 사용자 결정: Prize가 없는 것도 고치고, Nobel 뒤의 price도 Prize로)
 # 혼자 쓴 단어도 고치는 철자 (영어에 없는 말이라 노벨밖에 없다)
@@ -142,3 +142,29 @@ def fix_name_slot(original: str, corrected: str) -> str:
         if f:
             corrected = f"{corrected[:m.end()]} {NAME_PLACEHOLDER} {corrected[f.end():]}"
     return corrected
+
+
+# 붙여 쓴 반 이름 (2026-12-14 사용자 결정): "Navy3m"은 반 이름이라 띄어 쓰지 않아도 된다. 모델이 "Navy 3M"으로 띄우거나
+# 오타를 고치며 띄운 것("nevy3M" -> "Navy 3M", "PurpleG2M" -> "Purple G2M")을 다시 붙인다. 대소문자·철자 교정은 그대로 둔다
+# (blue 4m -> Blue 4M은 괜찮다, 2026-12-08). 원문에 붙여 쓴 "글자+숫자+M/T"가 있고 첨삭본 말이 그 철자와 비슷할 때만.
+# 아이가 원래 띄어 쓴 반 이름("Navy 2M")은 건드리지 않는다
+_GLUED_CLASS = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]+)(\d)([mMtT])(?![A-Za-z0-9])")
+_SPLIT_CLASS = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]+(?: [A-Za-z])?) ([A-Za-z]?)(\d)([mMtT])(?![A-Za-z0-9])")
+
+
+def fix_class_spacing(original: str, corrected: str) -> str:
+    """원문에서 붙여 쓴 반 이름을 첨삭본에서 띄웠으면 다시 붙인다 ("nevy3M" -> "Navy 3M" -> "Navy3M")"""
+    glued = [(m[1].lower(), m[2], m[3].lower()) for m in _GLUED_CLASS.finditer(original)]
+    if not glued:
+        return corrected
+    o_low = original.lower()
+
+    def sub(m):
+        letters = (m[1] + m[2]).replace(" ", "")
+        if m[0].lower() in o_low:  # 아이가 띄어 쓴 것
+            return m[0]
+        for word, digit, suffix in glued:
+            if digit == m[3] and suffix == m[4].lower() and (letters.lower() == word or _close(letters, word)):
+                return letters + m[3] + m[4]
+        return m[0]
+    return _SPLIT_CLASS.sub(sub, corrected)

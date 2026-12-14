@@ -17,7 +17,7 @@ from programs.essay.render import render
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
-from programs.essay.terms import fix_name_slot, fix_reason_slot, fix_terms
+from programs.essay.terms import fix_class_spacing, fix_name_slot, fix_reason_slot, fix_terms
 
 
 class EssayScores(BaseModel):
@@ -173,6 +173,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected = fix_reason_slot(corrected)
     # 비어 있는 이름 칸 ("my name is  and"): 모델이 넣은 말 대신 [your name]으로 이름이 빠졌다고 알려 준다
     corrected = fix_name_slot(text, corrected)
+    # 붙여 쓴 반 이름은 띄우지 않는다 ("nevy3M" -> "Navy3M", programs/essay/terms.py)
+    corrected = fix_class_spacing(text, corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
     corrected = fix_punct(text, corrected)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)

@@ -1,11 +1,11 @@
-"""양식 문장 reason 자리 교정(fix_reason_slot)과 비어 있는 이름 칸(fix_name_slot) 회귀 테스트 (programs/essay/terms.py).
+"""양식 문장 reason 자리 교정(fix_reason_slot)과 비어 있는 이름 칸(fix_name_slot), 붙여 쓴 반 이름(fix_class_spacing) 회귀 테스트 (programs/essay/terms.py).
 
 실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
 예문은 실제 학생 글이 아니라 양식 모양을 재현하도록 만든 문장이다.
 """
 import unittest
 
-from programs.essay.terms import fix_name_slot, fix_reason_slot
+from programs.essay.terms import fix_class_spacing, fix_name_slot, fix_reason_slot
 
 
 class ReasonSlot(unittest.TestCase):
@@ -49,6 +49,25 @@ class NameSlot(unittest.TestCase):
                          "Hello, my name is Tom and I'm in Navy 1M.")
         # 모델이 이름 문장을 다시 써서 어느 칸인지 모르면 그대로
         self.assertEqual(fix_name_slot(self.ORIG, "Hello. I am in Navy 3M."), "Hello. I am in Navy 3M.")
+
+
+class ClassSpacing(unittest.TestCase):
+    """붙여 쓴 반 이름은 띄우지 않는다 (2026-12-14 사용자 결정). 대소문자·철자 교정은 남긴다"""
+
+    def test_rejoined(self):
+        for o, c, want in [("and Iam in nevy3M Today i", "And I am in Navy 3M. Today I", "And I am in Navy3M. Today I"),
+                           ("l am in Nay2m.", "I am in Navy 2M.", "I am in Navy2M."),
+                           ("I am in Navy3m.", "I am in Navy 3M.", "I am in Navy3M."),
+                           ("I'm in PurpleG2M.", "I'm in Purple G2M.", "I'm in PurpleG2M."),
+                           ("I'm in Yeoul1T.", "I'm in Yeoul 1T.", "I'm in Yeoul1T.")]:
+            self.assertEqual(fix_class_spacing(o, c), want)
+
+    def test_kept(self):
+        for o, c in [("I'm in Navy 3m.", "I'm in Navy 3M."),  # 아이가 띄어 씀
+                     ("I'm in Navy3m and my friend is in Navy 2M.", "I'm in Navy3M and my friend is in Navy 2M."),
+                     ("I am in Navy.", "I am in Navy 3M."),  # 원문에 붙여 쓴 반 이름이 없다
+                     ("I came fro9m Busan in 2 months.", "I came from Busan in 2 months.")]:
+            self.assertEqual(fix_class_spacing(o, c), c)
 
 
 if __name__ == "__main__":

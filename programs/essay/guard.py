@@ -584,7 +584,10 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
                         len(lx) >= 3 and any(len(b) >= 3 and b in o_text for b in base):
                     continue
                 # 한두 글자 말과는 비교하지 않는다 (K와 I가 "한 글자 차이"로 비슷하다고 나온다)
-                if any(_close(x, w) or _same_stem(lx, w) for w in o_all if w[:1].isalpha() and len(w) > 2):
+                # 숫자와 붙여 쓴 원문 말은 글자 부분과도 비교한다: 반 이름 "Nay2m" / "nevy3M" -> "Navy 2M" / "Navy 3M"
+                # (2026-12-14 배치 id 10724680, 10722154: 통째로 비교하면 비슷하지 않아 문장째 되돌렸다)
+                glued = {p for w in o_all if any(ch.isdigit() for ch in w) for p in re.findall(r"[a-z]+", w)}
+                if any(_close(x, w) or _same_stem(lx, w) for w in o_all | glued if w[:1].isalpha() and len(w) > 2):
                     continue
                 why.append("name")
                 break
@@ -1043,6 +1046,11 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for op, i1, i2, j1, j2 in opcodes:
         new = span(c, corrected, j1, j2)
         if op == "equal":
+            # 대소문자만 바뀐 말은 정렬에서 같은 말이라, 문장을 되돌려도 첨삭본 글자가 남는다. 일부러 이렇게 둔다:
+            # 되돌린 문장에서도 대소문자 교정("Second, Dangerous" -> dangerous, Ai -> AI)이 살아남는다.
+            # 모델이 문장 경계를 옮긴 문장("nevy3M Today i" -> "Navy 3M today. I")을 되돌리면 "today"가 소문자로 남는
+            # 일이 있지만, 원문 글자로 돌리는 규칙을 58k 선생님 첨삭에 돌려 보니 잃는 교정(my Essay, foreign Countries,
+            # pets VS real ...)이 얻는 것보다 훨씬 많았다 (2026-12-14, 78편 중 나아진 것 약 8편)
             out.append(new)
             continue
         s, why = owner[k], op_why[k]

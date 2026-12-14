@@ -48,5 +48,28 @@ class EnglishTemplateLabel(unittest.TestCase):
             self.assertEqual(strip_scaffolding(text), text)
 
 
+class TopicLine(unittest.TestCase):
+    """Topic 줄: 주제만 지우고 같은 줄에 이어 쓴 본문은 남긴다 (2026-12-14 배치)"""
+
+    def test_body_after_topic_kept(self):
+        self.assertEqual(strip_scaffolding("Topic:The food I like Hello,my name is mina and l am in Navy 2m.\n"
+                                           "Today I will talk about the food I like."),
+                         "Hello,my name is mina and l am in Navy 2m.\nToday I will talk about the food I like.")
+        self.assertEqual(strip_scaffolding("Topic: Which one is better, A or B? Today, A is getting popular. I think A is better."),
+                         "Today, A is getting popular. I think A is better.")
+
+    def test_topic_only_dropped(self):
+        for line in ["Topic : The food I like",
+                     "[Topic: What are the pros and cons of A?]",
+                     "Topic: What is your favorite color? Why?",
+                     "Topic: What is your favorite color? Why",
+                     "Topic : Will people live on Mars? If possible, would you move to Mars?"]:
+            self.assertEqual(strip_scaffolding(line + "\nI like blue."), "I like blue.")
+
+    def test_other_template_line_still_dropped(self):
+        self.assertEqual(strip_scaffolding("Topic: A pet I want ?Introduce yourself to everyone ex) Hi. I'm Tim.\n"
+                                           "Hello, I'm mina."), "Hello, I'm mina.")
+
+
 if __name__ == "__main__":
     unittest.main()
