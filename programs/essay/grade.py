@@ -5,7 +5,7 @@ import re
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
-from core.llm import DEFAULT_MODEL, NUM_CTX, ollama_chat
+from core.llm import ESSAY_MODEL, NUM_CTX, ollama_chat
 from programs.essay.clean import hide_korean_lines, restore_korean_lines, strip_scaffolding
 from programs.essay.guard import SENTENCE_RULES, RevertedEdit, guard
 from programs.essay.mistakes import mistake_types, mistakes_text
@@ -145,7 +145,7 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     if not text:
         raise HTTPException(status_code=422, detail="과제 양식을 빼고 나니 에세이 내용이 없습니다.")
     us_grade = grade_for_level(level_name) or DEFAULT_GRADE
-    model = model or DEFAULT_MODEL
+    model = model or ESSAY_MODEL
     # 한글 문장 줄은 모델에 보내지 않고 첨삭 뒤 제자리에 끼운다 (programs/essay/clean.py hide_korean_lines)
     model_text, hidden = hide_korean_lines(text)
     if not model_text.strip():
@@ -182,10 +182,11 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected = fix_reason_slot(corrected)
     # 비어 있는 이름 칸 ("my name is  and"): 모델이 넣은 말 대신 [your name]으로 이름이 빠졌다고 알려 준다
     corrected = fix_name_slot(text, corrected)
+    # 원문에 없는 반 번호를 지어 넣은 것 빼기 ("lm navym" -> "Navy 1M" -> "Navy M"), 아이가 쓴 번호를 바꾼 것 되돌리기.
+    # 띄어쓰기 규칙보다 먼저: 되돌린 번호도 아이가 붙여 썼으면 붙인다 ("Nany2m" -> "Navy 1M" -> "Navy 2M" -> "Navy2M")
+    corrected = fix_class_number(text, corrected)
     # 붙여 쓴 반 이름은 띄우지 않는다 ("nevy3M" -> "Navy3M", programs/essay/terms.py)
     corrected = fix_class_spacing(text, corrected)
-    # 원문에 없는 반 번호를 지어 넣은 것 빼기 ("lm navym" -> "Navy 1M" -> "Navy M")
-    corrected = fix_class_number(text, corrected)
     # 양식 "It sounds ___ when I eat"의 소리말을 다른 말로 바꾼 것 되돌리기 ("chompy" -> "crunchy" -> "chompy")
     corrected = fix_sound_slot(text, corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)

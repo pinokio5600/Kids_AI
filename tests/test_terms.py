@@ -93,6 +93,13 @@ class ClassNumber(unittest.TestCase):
                      ("I'm in sammul threeM.", "I'm in Sammul 3M.")]:
             self.assertEqual(fix_class_number(o, c), c)
 
+    def test_own_number_restored(self):
+        # 아이가 쓴 번호를 모델이 다른 번호로 바꿨다 (2026-12-15 Gemma 확인 실행: "Nany2m" -> "Navy 1M")
+        self.assertEqual(fix_class_number("i'm Nany2m.", "I'm Navy 1M."), "I'm Navy 2M.")
+        self.assertEqual(fix_class_number("I am in navy 3m", "I am in Navy 1M"), "I am in Navy 3M")
+        self.assertEqual(fix_class_spacing("i'm Nany2m.", fix_class_number("i'm Nany2m.", "I'm Navy 1M.")),
+                         "I'm Navy2M.")
+
 
 class SoundSlot(unittest.TestCase):
     def test_restored(self):

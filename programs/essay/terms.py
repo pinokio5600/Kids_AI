@@ -174,6 +174,8 @@ def fix_class_spacing(original: str, corrected: str) -> str:
 # 아이가 번호 없이 쓴 반 이름에 모델이 번호를 지어 넣는다: "lm navym" -> "I am Navy 1M" (12-15 배치 재첨삭),
 # "I'm in Navy." -> "Navy 1M", "in Navy m" -> "Navy 1M" (Gemma 시험 7번), "sammul t" -> "Sammul 3M".
 # 원문의 그 반 이름 줄에 숫자가 하나도 없을 때만 번호를 뺀다 (숫자가 있으면 번호 오타 교정일 수 있다).
+# 아이가 반 이름 바로 뒤에 쓴 번호를 다른 번호로 바꾼 것은 아이 번호로 되돌린다
+# ("i'm Nany2m" -> "I'm Navy 1M", 12-15 배치를 Gemma로 다시 돌린 결과. 프롬프트 예시가 "Navy 1M"이다).
 _CLASS_NUM = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{3,}) ?(\d)([MmTt])(?![A-Za-z0-9])")
 
 
@@ -194,6 +196,10 @@ def fix_class_number(original: str, corrected: str) -> str:
                 if not (glued or low == color.lower() or len(tok) >= 4 and _close(tok, color)):
                     continue
                 if re.search(r"\d", line) or glued and low[:-2] == color.lower() and low[-2] in "il":
+                    own = re.match(r" ?(\d)", line[w.end():])
+                    if own and own[1] != m[2]:  # 아이가 쓴 번호와 다르다
+                        k = m.start(2) - m.start()
+                        return m[0][:k] + own[1] + m[0][k + 1:]
                     return m[0]  # 번호가 있다 (숫자, "navylm")
                 nxt = re.match(r"\s*(\S+)", line[w.end():])
                 nxt = nxt[1].rstrip(".,!?;:_").lower() if nxt else ""

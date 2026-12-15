@@ -121,7 +121,11 @@ Score generously, like a warm and encouraging teacher of young learners:
 - Do not demand more than this grade level. An essay that answers the topic with a clear
   beginning, middle, and end deserves full or nearly full marks, even if it is simple.
 - When you are between two scores, choose the higher one.
-- Take points off only for real problems: a missing part, going off topic, or very little content."""
+- Take points off only for real problems: a missing part, going off topic, or very little content.
+- Many assignments are short: a one-minute speech, one part of a debate speech (one argument,
+  a rebuttal, or a summary), or a short answer to a question. Judge them by what that task asks.
+  Do not take off points just because a short piece is short or has no separate introduction
+  or conclusion paragraph. Judge support by how well the reasons fit the length of the task."""
 
 RUBRIC: tuple[Criterion, ...] = (
     Criterion(
@@ -142,7 +146,11 @@ RUBRIC: tuple[Criterion, ...] = (
         label="Structure",
         max_score=5,
         levels=(
-            ("5", "Has an introduction, a body, and a conclusion (they can be short and simple)."),
+            # 짧은 글 설명과 위 persona의 마지막 항목은 Gemma로 바꿀 때 넣었다 (2026-12-14). Gemma는 짧은 글·연설
+            # 한 부분에 구성 3, 내용 7을 자주 줘서 평가셋 C가 30편 -> 58편이 됐다. 넣고 나서 35편 (A 928, B 237)
+            ("5", "Has an introduction, a body, and a conclusion (they can be short and simple). In a short piece "
+                  "or one part of a speech, a first sentence that states the point and a last sentence that wraps "
+                  "up count as the introduction and conclusion."),
             ("4", "All three parts are there, but one is very weak (e.g., a conclusion of only a few words)."),
             ("3", "One of the three parts is missing."),
             ("1-2", "No clear introduction/body/conclusion."),
@@ -156,7 +164,7 @@ RUBRIC: tuple[Criterion, ...] = (
             ("10", "Answers the topic and supports it with reasons or examples. Simple ideas are fine."),
             ("9", "Answers the topic, but one reason or example is thin."),
             ("8", "On topic, but the support is short or repeated."),
-            ("7", "On topic, but very little support (only one or two sentences of ideas)."),
+            ("7", "On topic, but almost no support (only a claim with no reason or example)."),
             ("5-6", "Some parts drift away from the topic or the ideas do not fit together."),
             ("1-4", "Mostly unrelated to the topic."),
         ),

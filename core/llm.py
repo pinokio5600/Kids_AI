@@ -9,6 +9,10 @@ load_dotenv()
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen3.5:9b-mtp-q4_K_M")
+# 에세이 첨삭·채점 모델 (API /essay, 새벽 배치). 채팅·문법·디베이트 채점은 DEFAULT_MODEL 그대로.
+# 2026-12-15 Qwen에서 바꿈: 평가셋 1200편에서 다르게 고친 곳을 가리고 비교해 Gemma 50 : Qwen 20 (같음 50).
+# 한쪽만 고친 문장 중 분명한 오류는 Gemma만 고침 약 220, Qwen만 고침 약 30. 한 편 4초 -> 5초
+ESSAY_MODEL = os.getenv("ESSAY_MODEL", "gemma4:26b-a4b-it-qat")
 # 모델이 한 번에 읽을 수 있는 토큰 수 (Ollama 기본값 4096은 대화가 길어지면 부족)
 NUM_CTX = int(os.getenv("NUM_CTX", "16384"))
 

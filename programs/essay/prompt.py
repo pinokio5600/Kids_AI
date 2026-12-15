@@ -21,16 +21,37 @@ class ModelOutput(BaseModel):
     suggestions: list[str] = Field(description="2-4 concrete suggestions for improvement, one sentence each.")
 
 
+# 이름 규칙에서 "샘물3M" 예시를 빼고 한영 번역 금지를 넣었다 (2026-12-14, Gemma로 바꿀 때).
+# 한글 반 이름 예시가 있으면 영어로 쓴 반 이름을 한글로 바꿔 쓸 수 있어서. 바꾼 뒤 개발셋에서 한글로 바꾼 반 이름 0건.
+# 재첨삭 프롬프트(build_retry_messages)는 평가한 그대로 공통 규칙을 쓴다.
+_NAME_RULES = (FIX_RULES
+               .replace('(e.g., "Tom", "Navy 1M",\n  "샘물3M", "Jeju")', '(e.g., "Tom", "Navy 1M", "Jeju")')
+               .replace("Never insert the student's grade level into the essay.",
+                        "Never insert the student's grade level into the essay.\n"
+                        "  Never translate a name between English and Korean."))
+assert "샘물" not in _NAME_RULES and "translate" in _NAME_RULES
+
 # 공통 교정 규칙(core/grammar/rules.py) + 에세이 전용 규칙
+# "Fix EVERY real error" 두 항목과 끝의 다시 읽기는 Gemma용으로 넣었다 (2026-12-14). Gemma는 "아이 단어를 지켜라"를
+# 곧이곧대로 따라 고칠 곳까지 남겼다. 넣고 나서 개발셋 100편 가린 비교 28 : 2. 예시는 평가셋에 없는 지어낸 문장.
+# 더 넣어 봤다가 뺀 것 (개발셋 300편 가린 비교): 시제·조동사·주어 지키기 18 : 17, 반 이름 예시 빼기 17 : 22
 CORRECTION_RULES = f"""How to correct (VERY IMPORTANT):
-{FIX_RULES}
+{_NAME_RULES}
+- Fix EVERY real error in EVERY sentence. Keeping the student's words does NOT mean keeping their
+  mistakes. These must always be fixed: verb forms (subject-verb agreement, tense, "can helps",
+  "yesterday I go"), wrong prepositions ("interested about"), wrong word forms ("a health food"
+  -> "a healthy food"), singular/plural, missing articles, and missing subjects or verbs.
+- After a small change, check the sentence again. If it is still not correct English, make the next
+  smallest change until it is correct, using the student's own words.
 - NEVER change the meaning. Do not add or remove "not", "no", "never", or other negative words,
   and do not change the student's opinion or argument, even if it seems illogical.
 - If a sentence is incomplete, complete it only with the student's own nearby words or the
   smallest needed word (e.g., a missing verb). NEVER add a new idea, reason, or clause the
   student did not write.
 - Keep the same line breaks and paragraph order as the original.
-- Return the WHOLE essay in "corrected", including sentences that needed no changes."""
+- Return the WHOLE essay in "corrected", including sentences that needed no changes.
+- Before answering, re-read every sentence of "corrected". Each one must be complete, correct English
+  with the student's meaning. Fix any mistake that is still left."""
 
 # GPT가 써 온 "Suggestions for Improvement" 100건을 보고 맞춘 형식 (한 문장에 10단어 안팎).
 # 예시 문장을 넣었더니 모델이 글과 상관없이 그대로 베껴서 뺐다. 개수는 2~4개 (채우려고 지어내지 않게).
