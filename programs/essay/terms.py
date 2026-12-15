@@ -168,3 +168,81 @@ def fix_class_spacing(original: str, corrected: str) -> str:
                 return letters + m[3] + m[4]
         return m[0]
     return _SPLIT_CLASS.sub(sub, corrected)
+
+
+# ---- 반 번호 지어내기 막기 (2026-12-15) ----
+# 아이가 번호 없이 쓴 반 이름에 모델이 번호를 지어 넣는다: "lm navym" -> "I am Navy 1M" (12-15 배치 재첨삭),
+# "I'm in Navy." -> "Navy 1M", "in Navy m" -> "Navy 1M" (Gemma 시험 7번), "sammul t" -> "Sammul 3M".
+# 원문의 그 반 이름 줄에 숫자가 하나도 없을 때만 번호를 뺀다 (숫자가 있으면 번호 오타 교정일 수 있다).
+_CLASS_NUM = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{3,}) ?(\d)([MmTt])(?![A-Za-z0-9])")
+
+
+def fix_class_number(original: str, corrected: str) -> str:
+    """원문에 없는 반 번호를 빼고 아이가 쓴 만큼만 둔다 ("navym" -> "Navy M", "Navy" -> "Navy").
+    번호를 숫자 아닌 꼴로 쓴 것은 두다: "IM" "lm" "!M" "$M"(1·4 오타), "threeM", "navy one" (58k 선생님 첨삭에서 확인)"""
+    flat = re.sub(r"\s", "", original.lower())
+
+    def sub(m):
+        color = m[1]
+        if (m[2] + m[3]).lower() in flat or color.lower() in COMMON_WORDS:
+            return m[0]
+        found = []
+        for line in original.splitlines():
+            for w in re.finditer(r"[A-Za-z]+", line):
+                tok, low = w.group(), w.group().lower()
+                glued = len(tok) > len(color) and low[-1] in "mt" and _close(tok[:-1], color)
+                if not (glued or low == color.lower() or len(tok) >= 4 and _close(tok, color)):
+                    continue
+                if re.search(r"\d", line) or glued and low[:-2] == color.lower() and low[-2] in "il":
+                    return m[0]  # 번호가 있다 (숫자, "navylm")
+                nxt = re.match(r"\s*(\S+)", line[w.end():])
+                nxt = nxt[1].rstrip(".,!?;:_").lower() if nxt else ""
+                if glued:
+                    found.append(tok[-1])
+                elif nxt in ("m", "t"):
+                    found.append(nxt)
+                elif nxt and (len(nxt) <= 2 or nxt.startswith(tuple(_NUMBER_WORDS))):
+                    return m[0]  # 번호를 글자로 쓴 것일 수 있다 ("IM", "$M", "three", "oneToday")
+                else:
+                    found.append("")
+        if not found:
+            return m[0]
+        suffix = next((x for x in found if x), "")
+        return f"{color} {suffix.upper()}" if suffix else color
+    return _CLASS_NUM.sub(sub, corrected)
+
+
+_NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third")
+
+
+# ---- 소리말 자리 (2026-12-15) ----
+# 1분 스피치 양식 "It sounds ___ when I eat."의 빈칸은 아이가 고른 소리말이다. 모델이 다른 말로 바꿨다
+# (12-10~12-15 배치 64자리 중 3: "chomp"/"chompy" -> "crunchy", "squid snack" -> "squishy").
+# 고친 빈칸에 아이가 쓴 말이 하나도 남지 않았을 때만 아이 말로 되돌린다
+# ("eat a meat sounds" -> "like eating meat", "when it raw" -> "raw"처럼 아이 말을 살려 고친 것은 둔다).
+_SOUND_O = re.compile(r"\b[IiLl1][Tt]\s+sound(?:s|ed)?\s+(?:is\s+|are\s+)?(.{1,40}?)\s+when\s+[IiLl1]\s+eat\b")
+_SOUND_C = re.compile(r"(\bIt\s+sounds\s+)(.{1,40}?)(\s+when\s+I\s+eat\b)")
+_SLOT_SKIP = {"a", "an", "the", "like", "it", "is", "are", "when"}
+
+
+def _slot_words(s: str) -> list[str]:
+    return [w.lower() for w in re.findall(r"[A-Za-z]+", s) if w.lower() not in _SLOT_SKIP]
+
+
+def fix_sound_slot(original: str, corrected: str) -> str:
+    o_slots = [m[1] for m in _SOUND_O.finditer(original)]
+    c_slots = list(_SOUND_C.finditer(corrected))
+    if not o_slots or len(o_slots) != len(c_slots):
+        return corrected
+    out, last = [], 0
+    for o, m in zip(o_slots, c_slots):
+        ow, cw = _slot_words(o), _slot_words(m[2])
+        # 같은 말의 다른 꼴은 앞부분이 그대로일 때만 (slurp -> slurpy). squid -> squishy는 앞 4글자가 같아도 다른 말
+        kept = any(a.startswith(b) or b.startswith(a) or _close(a, b) for a in ow for b in cw)
+        if ow and cw and not kept and not _HANGUL_RE.search(o):
+            out.append(corrected[last:m.start(2)] + o.strip())
+            last = m.end(2)
+    return "".join(out) + corrected[last:] if out else corrected
+
+
+_HANGUL_RE = re.compile(r"[가-힣]")

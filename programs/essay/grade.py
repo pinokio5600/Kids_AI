@@ -18,7 +18,8 @@ from programs.essay.salvage import retry_problem, salvage_reverted
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
-from programs.essay.terms import fix_class_spacing, fix_name_slot, fix_reason_slot, fix_terms
+from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
+                                  fix_sound_slot, fix_terms)
 
 
 class EssayScores(BaseModel):
@@ -183,6 +184,10 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected = fix_name_slot(text, corrected)
     # 붙여 쓴 반 이름은 띄우지 않는다 ("nevy3M" -> "Navy3M", programs/essay/terms.py)
     corrected = fix_class_spacing(text, corrected)
+    # 원문에 없는 반 번호를 지어 넣은 것 빼기 ("lm navym" -> "Navy 1M" -> "Navy M")
+    corrected = fix_class_number(text, corrected)
+    # 양식 "It sounds ___ when I eat"의 소리말을 다른 말로 바꾼 것 되돌리기 ("chompy" -> "crunchy" -> "chompy")
+    corrected = fix_sound_slot(text, corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
     corrected = fix_punct(text, corrected)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)

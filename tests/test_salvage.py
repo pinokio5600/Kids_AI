@@ -15,6 +15,8 @@ class RetryProblem(unittest.TestCase):
                                        "This culture makes doing work harder for teachers."), "reordered")
 
     def test_new_person_subject(self):
+        # 한글을 지운 재첨삭은 버린다 (2026-12-15 배치: 옆 줄 재첨삭까지 같이 되돌려졌다)
+        self.assertEqual(retry_problem("l like to eat 김밥", "I like to eat gimbap."), "korean")
         self.assertEqual(retry_problem("Robots are good because do not need sleep.",
                                        "Robots are good because we do not need sleep."), "new_person")
 

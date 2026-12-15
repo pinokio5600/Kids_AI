@@ -72,6 +72,11 @@ def new_person(original: str, fixed: str) -> list[str]:
 
 def retry_problem(original: str, fixed: str) -> str | None:
     """재첨삭을 버릴 이유 (없으면 None)"""
+    # 한글을 지운 재첨삭 (2026-12-15 배치 "l like to eat 마라탕" -> "I like to eat maratang."): 어차피 안전장치가
+    # 한글 규칙으로 되돌리는데, 그때 같은 덩어리로 묶인 옆 줄의 재첨삭("cpyce" -> "spicy")까지 같이 되돌려졌다.
+    # 미리 버리면 옆 줄 교정은 남는다
+    if _HANGUL.search(original) and len(_HANGUL.findall(fixed)) < len(_HANGUL.findall(original)):
+        return "korean"
     if reordered(original, fixed):
         return "reordered"
     if new_person(original, fixed):

@@ -1,11 +1,13 @@
-"""양식 문장 reason 자리 교정(fix_reason_slot)과 비어 있는 이름 칸(fix_name_slot), 붙여 쓴 반 이름(fix_class_spacing) 회귀 테스트 (programs/essay/terms.py).
+"""양식 문장 reason 자리 교정(fix_reason_slot)과 비어 있는 이름 칸(fix_name_slot), 붙여 쓴 반 이름(fix_class_spacing),
+지어낸 반 번호(fix_class_number), 소리말 자리(fix_sound_slot) 회귀 테스트 (programs/essay/terms.py).
 
 실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
 예문은 실제 학생 글이 아니라 양식 모양을 재현하도록 만든 문장이다.
 """
 import unittest
 
-from programs.essay.terms import fix_class_spacing, fix_name_slot, fix_reason_slot
+from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
+                                  fix_sound_slot)
 
 
 class ReasonSlot(unittest.TestCase):
@@ -68,6 +70,45 @@ class ClassSpacing(unittest.TestCase):
                      ("I am in Navy.", "I am in Navy 3M."),  # 원문에 붙여 쓴 반 이름이 없다
                      ("I came fro9m Busan in 2 months.", "I came from Busan in 2 months.")]:
             self.assertEqual(fix_class_spacing(o, c), c)
+
+
+class ClassNumber(unittest.TestCase):
+    def test_removed(self):
+        # 아이가 번호를 안 쓴 반 이름에 모델이 번호를 지어 넣었다 (2026-12-15 배치, Gemma 시험)
+        for o, c, want in [("Hi my name is Tom and lm navym", "Hi, my name is Tom and I am Navy 1M.",
+                            "Hi, my name is Tom and I am Navy M."),
+                           ("I'm in Navy. Today I will talk.", "I'm in Navy 1M. Today I will talk.",
+                            "I'm in Navy. Today I will talk."),
+                           ("I am in Navy m. Today", "I am in Navy 1M. Today", "I am in Navy M. Today"),
+                           ("i am in sammul t l am happy", "I am in Sammul 3M. I am happy", "I am in Sammul T. I am happy")]:
+            self.assertEqual(fix_class_number(o, c), want)
+
+    def test_kept(self):
+        for o, c in [("I am in navy1m", "I am in Navy1M."),
+                     ("I am in Nave 4m.", "I am in Navy 4M."),        # 철자 교정
+                     ("I am in navy 2n", "I am in Navy 2M"),          # 원문에 숫자
+                     ("I am navylm. Today", "I am Navy 1M. Today"),   # l = 1 오타
+                     ("I am in Navy IM.", "I am in Navy 1M."),        # I = 1 오타
+                     ("I'm in navy one", "I'm in Navy 1M"),           # 번호를 글자로
+                     ("I'm in sammul threeM.", "I'm in Sammul 3M.")]:
+            self.assertEqual(fix_class_number(o, c), c)
+
+
+class SoundSlot(unittest.TestCase):
+    def test_restored(self):
+        # 2026-12-15 배치: 아이가 고른 소리말을 다른 말로 바꿨다
+        for o, c, want in [("It sounds chompy when I eat .", "It sounds crunchy when I eat it.",
+                            "It sounds chompy when I eat it."),
+                           ("it sounds squid snack when i eat .", "It sounds squishy when I eat it.",
+                            "It sounds squid snack when I eat it.")]:
+            self.assertEqual(fix_sound_slot(o, c), want)
+
+    def test_kept(self):
+        for o, c in [("It sound slurp when l eat .", "It sounds slurpy when I eat it."),
+                     ("It sounds squid snack when I eat .", "It sounds like a squid snack when I eat it."),
+                     ("It sounds eat a meat sounds when I eat.", "It sounds like eating meat when I eat it."),
+                     ("It sounds when it raw when i eat.", "It sounds raw when I eat it.")]:
+            self.assertEqual(fix_sound_slot(o, c), c)
 
 
 if __name__ == "__main__":
