@@ -28,14 +28,14 @@ data/                 아이들 데이터 (git 제외, 아래 참고)
 
 | 용도 | 모델 | 어디서 정하나 | 비고 |
 |---|---|---|---|
-| 에세이 첨삭·채점 (API `/essay`, 새벽 2시 배치) | Ollama `gemma4:26b-a4b-it-qat` (MoE 26B, 한 번에 4B, QAT 4bit, 약 16GB) | `.env` `ESSAY_MODEL` (없으면 `core/llm.py` 기본값) | 2026-12-15 Qwen에서 바꿈 (평가셋 가린 비교 50 : 20, 한 편 약 5초). temperature 0, seed 0, thinking 끔, `NUM_CTX` 16384. 한 편에 호출 2번: 첨삭·채점 → 개선 제안 (2026-11-26부터). 제안은 '다음 글을 더 잘 쓰는 법' 중심, 프로그램이 센 실수 종류를 넣음 (2026-11-27). 되돌린 문장이 있으면 재첨삭 1번, 입장 검사에 걸린 글은 thinking 켠 판정 1번 더 (2026-12-01, `ESSAY_SIDE_CHECK`) |
-| 문법 교정 `/grammar`, 대화 `/chat`, 디베이트 채점 | Ollama `qwen3.5:9b-mtp-q4_K_M` (4bit, MTP) | `.env` `DEFAULT_MODEL` | 요청에 `model`을 넣으면 그 모델 사용 |
+| 에세이 첨삭·채점 (API `/essay`, 새벽 2시 배치) | Ollama `gemma4:26b-a4b-it-qat` (MoE 26B, 한 번에 4B, QAT 4bit, 약 16GB) | `.env` `DEFAULT_MODEL` | 2026-12-15 `qwen3.5:9b-mtp-q4_K_M`에서 바꿈 (평가셋 가린 비교 50 : 20, 한 편 약 5초). temperature 0, seed 0, thinking 끔, `NUM_CTX` 16384. 한 편에 호출 2번: 첨삭·채점 → 개선 제안 (2026-11-26부터). 제안은 '다음 글을 더 잘 쓰는 법' 중심, 프로그램이 센 실수 종류를 넣음 (2026-11-27). 되돌린 문장이 있으면 재첨삭 1번, 입장 검사에 걸린 글은 thinking 켠 판정 1번 더 (2026-12-01, `ESSAY_SIDE_CHECK`) |
+| 문법 교정 `/grammar`, 대화 `/chat`, 디베이트 채점 | 위와 같음 | `.env` `DEFAULT_MODEL` | 요청에 `model`을 넣으면 그 모델 사용. 2026-12-15 `qwen3.5:9b-mtp-q4_K_M`에서 함께 바꿈 (디베이트 채점은 Gemma로 아직 다시 확인 안 함) |
 | 포트폴리오 받아쓰기 (STT) | faster-whisper `large-v3` | `.env` `STT_MODEL` (기본 large-v3), `STT_DEVICE` (기본 cuda) | 첫 요청 때 불러옴 |
 | 디베이트 화자 분리 (개발 중) | pyannote.audio 4.1.1 `pyannote/speaker-diarization-community-1` | 코드 | `.venv-debate`, 처음 한 번 `.env` `HF_TOKEN`으로 받음. 이후 서버 캐시에서 실행 |
 | 디베이트 받아쓰기 (개발 중) | faster-whisper `large-v3` | 코드 | `.venv-debate` |
 
-- `.env`에 `DEFAULT_MODEL`, `ESSAY_MODEL`이 없어도 같은 모델을 쓴다 (코드 기본값, `core/llm.py`).
-- 이 서버에 받아 둔 Ollama 모델: `gemma4:26b-a4b-it-qat` (에세이), `qwen3.5:9b-mtp-q4_K_M` (나머지). 예전 비교용 `qwen3.5:9b`는 2026-11-25 삭제
+- `.env`에 `DEFAULT_MODEL`이 없어도 같은 모델을 쓴다 (코드 기본값, `core/llm.py`).
+- 이 서버에 받아 둔 Ollama 모델: `gemma4:26b-a4b-it-qat` 하나. 전에 쓰던 `qwen3.5:9b-mtp-q4_K_M`은 2026-12-15, 비교용 `qwen3.5:9b`는 2026-11-25 삭제
 - 2026-11-24 파인튜닝(Qwen3.5-9B 8bit LoRA)을 두 번 시도했지만 지금 모델보다 낫지 않아 쓰지 않았고, 실험 파일은 모두 지웠다.
 
 ## AI 서버

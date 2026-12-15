@@ -5,7 +5,7 @@ import re
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
-from core.llm import ESSAY_MODEL, NUM_CTX, ollama_chat
+from core.llm import DEFAULT_MODEL, NUM_CTX, ollama_chat
 from programs.essay.clean import hide_korean_lines, restore_korean_lines, strip_scaffolding
 from programs.essay.guard import SENTENCE_RULES, RevertedEdit, guard
 from programs.essay.mistakes import mistake_types, mistakes_text
@@ -145,7 +145,7 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     if not text:
         raise HTTPException(status_code=422, detail="과제 양식을 빼고 나니 에세이 내용이 없습니다.")
     us_grade = grade_for_level(level_name) or DEFAULT_GRADE
-    model = model or ESSAY_MODEL
+    model = model or DEFAULT_MODEL
     # 한글 문장 줄은 모델에 보내지 않고 첨삭 뒤 제자리에 끼운다 (programs/essay/clean.py hide_korean_lines)
     model_text, hidden = hide_korean_lines(text)
     if not model_text.strip():

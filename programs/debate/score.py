@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
-MODEL = os.getenv("DEFAULT_MODEL", "qwen3.5:9b-mtp-q4_K_M")
+MODEL = os.getenv("DEFAULT_MODEL", "gemma4:26b-a4b-it-qat")
 NUM_CTX = 16384
 
 BANDS = ["Very weak", "Weak", "Fair", "Good", "Excellent"]

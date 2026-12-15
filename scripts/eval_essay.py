@@ -5,7 +5,7 @@
       # 채점용 데이터로 실행 (중단 후 이어서 가능)
       # --data: data/essay/processed/ 아래 jsonl (기본 essay_teacher_all_sample1200.jsonl)
       # --rubric-only: 선생님 점수(grammar/structure/content)가 다 있는 글만
-      # --model: 비교할 Ollama 모델 (기본은 core/llm.py ESSAY_MODEL, .env로 바꿀 수 있음)
+      # --model: 비교할 Ollama 모델 (기본은 .env의 DEFAULT_MODEL)
   .venv/bin/python scripts/eval_essay.py report                                # 결과 요약
   .venv/bin/python scripts/eval_essay.py same 이름1 이름2                        # 두 번 돌린 결과가 같은지 (일관성)
   .venv/bin/python scripts/eval_essay.py compare 이름 [개수]                     # 원문 / 기존 첨삭 / AI 첨삭 비교 HTML
