@@ -5,7 +5,7 @@ Grammar 점수·총점·등급 계산과 HTML 생성은 서버가 한다 (모델
 """
 from pydantic import BaseModel, Field
 
-from core.grammar.rules import FIX_RULES
+from core.grammar.rules import FIX_RULES  # 재첨삭 프롬프트용
 from programs.essay.rubric import grader_persona, rubric_text
 
 
@@ -21,61 +21,41 @@ class ModelOutput(BaseModel):
     suggestions: list[str] = Field(description="2-4 concrete suggestions for improvement, one sentence each.")
 
 
-# 이름 규칙에서 "샘물3M" 예시를 빼고 한영 번역 금지를 넣었다 (2026-12-14, Gemma로 바꿀 때).
-# 한글 반 이름 예시가 있으면 영어로 쓴 반 이름을 한글로 바꿔 쓸 수 있어서. 바꾼 뒤 개발셋에서 한글로 바꾼 반 이름 0건.
-# 재첨삭 프롬프트(build_retry_messages)는 평가한 그대로 공통 규칙을 쓴다.
-_NAME_RULES = (FIX_RULES
-               .replace('(e.g., "Tom", "Navy 1M",\n  "샘물3M", "Jeju")', '(e.g., "Tom", "Navy 1M", "Jeju")')
-               .replace("Never insert the student's grade level into the essay.",
-                        "Never insert the student's grade level into the essay.\n"
-                        "  Never translate a name between English and Korean."))
-assert "샘물" not in _NAME_RULES and "translate" in _NAME_RULES
-
-# 공통 교정 규칙(core/grammar/rules.py) + 에세이 전용 규칙
-# "Fix EVERY real error" 두 항목과 끝의 다시 읽기는 Gemma용으로 넣었다 (2026-12-14). Gemma는 "아이 단어를 지켜라"를
-# 곧이곧대로 따라 고칠 곳까지 남겼다. 넣고 나서 개발셋 100편 가린 비교 28 : 2. 예시는 평가셋에 없는 지어낸 문장.
-# 더 넣어 봤다가 뺀 것 (개발셋 300편 가린 비교): 시제·조동사·주어 지키기 18 : 17, 반 이름 예시 빼기 17 : 22
-CORRECTION_RULES = f"""How to correct (VERY IMPORTANT):
-{_NAME_RULES}
+# 에세이 첨삭 규칙 (2026-12-16 다시 정리). /grammar의 공통 규칙(core/grammar/rules.py)을 가져다 쓰지 않고
+# 여기에 따로 둔다. 빼기 실험(개발셋 300편, 한 덩어리씩 빼고 다르게 고친 곳 60곳을 가린 채 판정)에서
+# 빼도 나빠지지 않은 것은 뺐다:
+#   Guam 예시, "불분명하면 최소로", "고친 뒤 다시 확인", "뜻 바꾸지 마라(not 등)", "미완성 문장 채우기",
+#   "끝에 다시 읽기", 첨삭 호출 안의 긴 제안 규칙(제안은 따로 부르는 호출이 만든다).
+#   다 뺀 판(6,437자 -> 3,347자) vs 이전: 개발셋 18 : 16, 평가셋 1,200편 26 : 16, 최근 배치 222편 10 : 12.
+#   뜻 뒤집기(not 지우기 등)는 안전장치(guard.py)가 막는다.
+# 남긴 것과 이유 (빼 보니 나빠짐):
+#   이름 규칙: 6 : 21 (한글 반 이름 띄어씀, 아이 이름 철자 바꿈). "샘물3M" 예시는 빼고 한영 번역 금지를 넣었다
+#     (2026-12-14, 예시가 있으면 영어 반 이름을 한글로 바꿔 씀).
+#   "Fix EVERY real error": Gemma는 "아이 단어를 지켜라"를 곧이곧대로 따라 고칠 곳까지 남겼다. 넣고 28 : 2.
+#   "틀린 것만", "다시 쓰지 마라", 줄바꿈, 전체 반환: 빼면 과잉 수정·줄 합치기·글 잘림.
+# 문구를 바꿔 봤다가 버린 것 (slimB 기준): 줄바꿈 더 엄격히 7 : 20, 다시 읽기 문구 14 : 15,
+#   지어내기 금지 9 : 10, 반 이름 예시 바꾸기(대문자 못 고침), 규칙 순서 23 : 16(p=0.34), 비슷한 규칙 합치기 9 : 16,
+#   "단수 하나 때문에 It tastes를 They taste로 바꾸지 마라" 15 : 13. 시제·조동사·주어 지키기 18 : 17.
+# 재첨삭 프롬프트(build_retry_messages)는 평가한 그대로 공통 규칙(FIX_RULES)을 쓴다.
+CORRECTION_RULES = """How to correct (VERY IMPORTANT):
+- Fix ONLY real errors: grammar, spelling, capitalization, punctuation, and missing or
+  wrong small words (articles, prepositions, verb forms) that make a sentence incorrect.
+- Do NOT rewrite or "improve" sentences that are already correct.
+  Keep the student's own words, word choices, and ideas. Do not replace a correct word with a
+  "better" one, and do not add new sentences or new information.
+- NEVER replace names of people, places, schools, or classes (e.g., "Tom", "Navy 1M", "Jeju"). You may only fix their capitalization and spacing
+  (e.g., "navy1m" -> "Navy 1M"). Never insert the student's grade level into the essay.
+  Never translate a name between English and Korean.
 - Fix EVERY real error in EVERY sentence. Keeping the student's words does NOT mean keeping their
   mistakes. These must always be fixed: verb forms (subject-verb agreement, tense, "can helps",
   "yesterday I go"), wrong prepositions ("interested about"), wrong word forms ("a health food"
   -> "a healthy food"), singular/plural, missing articles, and missing subjects or verbs.
-- After a small change, check the sentence again. If it is still not correct English, make the next
-  smallest change until it is correct, using the student's own words.
-- NEVER change the meaning. Do not add or remove "not", "no", "never", or other negative words,
-  and do not change the student's opinion or argument, even if it seems illogical.
-- If a sentence is incomplete, complete it only with the student's own nearby words or the
-  smallest needed word (e.g., a missing verb). NEVER add a new idea, reason, or clause the
-  student did not write.
 - Keep the same line breaks and paragraph order as the original.
-- Return the WHOLE essay in "corrected", including sentences that needed no changes.
-- Before answering, re-read every sentence of "corrected". Each one must be complete, correct English
-  with the student's meaning. Fix any mistake that is still left."""
+- Return the WHOLE essay in "corrected", including sentences that needed no changes."""
 
-# GPT가 써 온 "Suggestions for Improvement" 100건을 보고 맞춘 형식 (한 문장에 10단어 안팎).
-# 예시 문장을 넣었더니 모델이 글과 상관없이 그대로 베껴서 뺐다. 개수는 2~4개 (채우려고 지어내지 않게).
-SUGGESTION_RULES = """How to write "suggestions" (Suggestions for Improvement):
-- 2 to 4 items. Each item is ONE short sentence (about 8-15 words) that tells the student what to do.
-  Write as many as THIS essay really needs: more for an essay with many problems, fewer for a
-  strong one. Never invent an item just to fill the list.
-- Each item covers a DIFFERENT area, chosen from what this essay actually needs:
-  content (reasons, examples, staying on topic, repetition), organization (introduction, conclusion,
-  transition words), grammar (name the main type of mistake you corrected), word choice or sentence variety.
-- Base every item on real problems in THIS essay. Do not give generic advice the essay does not need.
-- Talk about PATTERNS and skills, not single words. The student already sees each corrected word
-  in red, so do NOT write items like "Change 'go' to 'went'" or "Spell 'because' correctly".
-  At most ONE item may be about grammar or spelling, and it should name the type of mistake
-  (e.g., "Pay attention to past tense verbs."). Write it ONLY if you actually corrected that type of
-  mistake in this essay more than once; if you corrected almost nothing, write no grammar item.
-- The suggestions must match the scores (for example, if Structure is low, say which part is
-  missing or weak). Use simple words the student can understand. No praise.
-- Never tell the student to add or fix something the essay already does well (e.g., do not ask for
-  examples if each reason already has one, or for transition words if they are already used).
-- If an area already has a full score, do not point out problems in it. For a strong essay, suggest
-  a next step that would make it even better (e.g., answer a possible counterargument, explain
-  an example in more depth, use more varied sentence structures or more precise words).
-"""
+# 첨삭 호출 안의 제안 지시는 한 줄만 둔다. 실제 제안은 따로 부르는 호출(build_suggestion_messages)이 만들고,
+# 이 호출의 suggestions는 쓰지 않는다. 긴 규칙을 빼도 첨삭은 나빠지지 않았다 (2026-12-16 빼기 실험).
+SUGGESTION_RULES = 'Also write 2-4 short "suggestions" for improvement.'
 
 
 def build_messages(essay: str, topic: str | None, grade: int | None) -> list[dict]:
@@ -97,14 +77,12 @@ def build_messages(essay: str, topic: str | None, grade: int | None) -> list[dic
 
 # 주제 (2026-11-30): 배치는 같은 숙제·교재 단원 글들에서 찾은 주제를 넘긴다 (programs/essay/topic.py).
 # 주제 문장이 "~가 해롭다"여도 아이는 찬성·반대 어느 쪽이든 쓸 수 있다. 반대편 글을 주제에서 벗어났다고 보거나
-# 아이 입장을 주제 문장 쪽으로 읽지 않게 한다.
+# 아이 입장을 주제 문장 쪽으로 읽지 않게 한다. "입장 단어를 바꾸지 마라" 문장은 빼도 나빠지지 않아 뺐다 (2026-12-16).
 def topic_text(topic: str) -> str:
     return (f"Assignment topic (from the class materials): {topic}\n"
             "Students may agree or disagree with a motion; either side is on topic. "
             "Read the student's own side from the essay (e.g., \"I agree\", \"I disagree\", "
-            "\"does more good than harm\"); do not assume it from the topic.\n"
-            "Never change the student's side words (agree / disagree, harm / good, for / against) or their "
-            "conclusion, even if they seem to contradict the student's reasons.")
+            "\"does more good than harm\"); do not assume it from the topic.")
 
 
 # ---- 개선 제안 전용 호출 (2026-11-26) ----

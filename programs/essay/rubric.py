@@ -121,11 +121,7 @@ Score generously, like a warm and encouraging teacher of young learners:
 - Do not demand more than this grade level. An essay that answers the topic with a clear
   beginning, middle, and end deserves full or nearly full marks, even if it is simple.
 - When you are between two scores, choose the higher one.
-- Take points off only for real problems: a missing part, going off topic, or very little content.
-- Many assignments are short: a one-minute speech, one part of a debate speech (one argument,
-  a rebuttal, or a summary), or a short answer to a question. Judge them by what that task asks.
-  Do not take off points just because a short piece is short or has no separate introduction
-  or conclusion paragraph. Judge support by how well the reasons fit the length of the task."""
+- Take points off only for real problems: a missing part, going off topic, or very little content."""
 
 RUBRIC: tuple[Criterion, ...] = (
     Criterion(
@@ -146,7 +142,8 @@ RUBRIC: tuple[Criterion, ...] = (
         label="Structure",
         max_score=5,
         levels=(
-            # 짧은 글 설명과 위 persona의 마지막 항목은 Gemma로 바꿀 때 넣었다 (2026-12-14). Gemma는 짧은 글·연설
+            # 짧은 글 설명은 Gemma로 바꿀 때 넣었다 (2026-12-14; persona에 함께 넣은 "짧은 과제" 항목은 12-16 빼기 실험에서
+            # 빼도 나빠지지 않아 뺐다, 평가셋 C 35 -> 24). Gemma는 짧은 글·연설
             # 한 부분에 구성 3, 내용 7을 자주 줘서 평가셋 C가 30편 -> 58편이 됐다. 넣고 나서 35편 (A 928, B 237)
             ("5", "Has an introduction, a body, and a conclusion (they can be short and simple). In a short piece "
                   "or one part of a speech, a first sentence that states the point and a last sentence that wraps "
