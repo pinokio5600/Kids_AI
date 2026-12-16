@@ -204,10 +204,22 @@ def _unglue(w: str) -> str:
     return w
 
 
+# 아이들이 잘못 쓴 부정 축약형도 부정어로 센다 (2026-12-16 Gemma 다시 돌리기에서 되돌려진 맞는 교정:
+# "do nt" "does't" "didnot" "cant't" "could;nt" -> 모델이 not / doesn't로 고치면 부정어가 늘었다고 되돌렸다)
+_NEG_GLUED = {"dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "havent", "hasnt", "hadnt", "couldnt",
+              "wouldnt", "shouldnt", "cant", "wont", "dosent", "dosnt", "doesent", "didint", "donot", "doesnot",
+              "didnot", "isnot", "arenot", "wasnot", "werenot", "cannt", "nt"}
+# n 없이 't만 붙인 것은 앞이 조동사일 때만 부정어다 ("does't" "should't" "dont't" "cant't").
+# "I't"(It 오타)를 부정어로 세면 모델이 맞게 지운 것을 되돌린다 (58k·모델 출력 확인)
+_AUX_T = {"do", "does", "did", "dose", "doe", "dos", "should", "shoud", "could", "coud", "would", "woud", "is", "was",
+          "are", "were", "ca", "can", "cant", "dont", "have", "has", "had", "must", "wo", "need"}
+
+
 def _is_neg(w: str) -> bool:
     w = _unglue(w)
-    lw = w.lower()
-    return lw in NEGATIONS or lw.endswith("n't") or _against(w)
+    lw = w.lower().replace("’", "'")
+    return lw in NEGATIONS or lw.endswith("n't") or lw in _NEG_GLUED or _against(w) or \
+        lw.endswith("'t") and re.sub(r"n?'t$", "", lw) in _AUX_T
 
 
 # 부정어가 꾸미는 말을 찾을 때 건너뛰는 말 (조동사·be동사·관사·부사)

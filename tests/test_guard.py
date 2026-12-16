@@ -161,6 +161,7 @@ class Revert(unittest.TestCase):
         # don;t, can"t도 부정어: 지우면 뒤집기
         self.check("He don;t like the rules.", "He likes the rules.", "negation")
         self.check('Robots can"t feel love.', "Robots can feel love.", "negation")
+        self.check("He does't like the rules.", "He likes the rules.", "negation")  # 잘못 쓴 축약형도 지우면 뒤집기
 
     def test_ii_flip_still_caught(self):
         # II -> I는 통과해도 agree -> disagree는 걸린다
@@ -288,6 +289,19 @@ class Pass(unittest.TestCase):
     def check(self, original, corrected):
         out, reverted = guard(original, corrected)
         self.assertEqual(out, corrected, f"되돌려짐: {[(e.reason, e.original) for e in reverted]}")
+
+    # ---- 잘못 쓴 부정 축약형 고치기 (2026-12-16 Gemma 다시 돌리기에서 되돌려졌다) ----
+    def test_misspelled_negation_fixed(self):
+        for o, c in [("They wish the govenment does't do wrong things.", "They wish the government doesn't do wrong things."),
+                     ("Robot pets do nt have many emotions.", "Robot pets do not have many emotions."),
+                     ("Many students didnot participate.", "Many students did not participate."),
+                     ("It is so powerful that we cant't relax.", "It is so powerful that we can't relax."),
+                     ("So, we should't just talk to them.", "So, we shouldn't just talk to them.")]:
+            self.check(o, c)
+
+    def test_it_typo_is_not_negation(self):
+        # "I't"는 It 오타: 부정어로 세면 모델이 지운 것을 되돌린다
+        self.check("In general, the trip was I't was hard but fun.", "In general, the trip was hard but fun.")
 
     # ---- 고유명사 대소문자·철자·띄어쓰기 (지어낸 이름 검사가 막으면 안 되는 것, 2026-12-11) ----
     def test_proper_noun_fixes_pass(self):
