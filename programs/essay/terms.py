@@ -254,3 +254,65 @@ def fix_sound_slot(original: str, corrected: str) -> str:
 
 
 _HANGUL_RE = re.compile(r"[가-힣]")
+
+
+# 단락 제목 되살리기 (2026-11-26 사용자 결정: Intro / Body / Conclusion 같은 단락 제목은 지우지 않는다).
+# Gemma가 제목 줄을 자주 지운다: 평가셋 제목 68개 중 Qwen 2개, Gemma(서비스 프롬프트) 36개를 지웠다 (2026-12-16).
+# 원문 줄 머리의 제목([Body], ♡ Introduction, (Rebuttal), Body:)이 첨삭본에 없으면 원문 그대로 되살린다:
+# 제목만 있던 줄은 다음 본문 줄 앞에 새 줄로, 본문과 한 줄이던 제목은 그 줄 앞에 붙인다.
+# 자리를 못 찾으면 (다음 줄이 크게 바뀌었으면) 넣지 않는다.
+from programs.essay.clean import _MARKER as _SECTION_HEAD, SECTION, _NUM
+
+# 하트 같은 기호가 앞에 있으면 뒤에 본문이 이어져도 제목이다 ("♡ Introduction Hello, my name is ...")
+_SYMBOL_HEAD = re.compile(rf"^\s*[♡♥★☆]\s*{SECTION}{_NUM}\s*[:：\-–]?\s*", re.I)
+# 괄호 제목은 단락 이름일 때만 (오타 포함: Rebutal, Comclusion, Arguement). 58k 원문 줄 머리 괄호 낱말:
+# body 843, conclusion 617, introduction 452, rebuttal 108 ... "(sound)", "(because" 같은 양식 안내·문장은 넣지 않는다
+_HEAD_WORD = r"(?:intro\w*|body|co[nm]?clu\w*|closing|opening|rebu\w*|arg\w*|summary|poi)(?:\s*\d{1,2})?"
+_BRACKET_HEAD = re.compile(rf"^\s*(?:[♡♥★☆•*]\s*)?[\[(<〈（]\s*{_HEAD_WORD}\s*[\])>〉）]\s*[:：\-–]?\s*", re.I)
+_norm = lambda s: re.sub(r"\s+", "", s).lower()
+_letters = lambda s: re.sub(r"[^a-z]", "", s.lower())
+
+
+def _heading(line: str) -> str:
+    m = _SECTION_HEAD.match(line) or _SYMBOL_HEAD.match(line) or _BRACKET_HEAD.match(line)
+    return m.group() if m and m.group().strip() else ""
+
+
+def _find_line(text: str, lines: list[str], skip: set) -> int:
+    """text로 시작하는 첨삭본 줄 번호 (앞 60글자 비교, 비슷한 정도 0.75 이상), 없으면 -1"""
+    key = _norm(text)[:60]
+    best, bi = 0.75, -1
+    for i, c in enumerate(lines):
+        if i in skip or not c.strip():
+            continue
+        r = SequenceMatcher(None, key, _norm(c)[:len(key)]).ratio()
+        if r > best:
+            best, bi = r, i
+    return bi
+
+
+def fix_heading(original: str, corrected: str) -> str:
+    olines = original.split("\n")
+    clines = corrected.split("\n")
+    # 첨삭본 줄 머리의 제목 글자 (모델이 괄호만 바꾼 것은 있는 것으로 본다: [Body] -> Body)
+    have = {_letters(_heading(c)) for c in clines if _heading(c)}
+    changed = False
+    for idx, line in enumerate(olines):
+        h = _heading(line)
+        if not h or _norm(h.strip()) in _norm(corrected) or _letters(h) in have:
+            continue
+        rest = line[len(h):].strip()
+        if rest:
+            i = _find_line(rest, clines, set())
+            if i < 0:
+                continue
+            clines[i] = h + clines[i].lstrip()
+        else:
+            nxt = next((l for l in olines[idx + 1:] if l.strip() and not _heading(l)), "")
+            i = _find_line(nxt, clines, set()) if nxt else -1
+            if i < 0:
+                continue
+            clines.insert(i, line.rstrip())
+        have.add(_letters(h))
+        changed = True
+    return "\n".join(clines) if changed else corrected

@@ -19,7 +19,7 @@ from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar
 from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
-                                  fix_sound_slot, fix_terms)
+                                  fix_heading, fix_sound_slot, fix_terms)
 
 
 class EssayScores(BaseModel):
@@ -191,6 +191,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected = fix_sound_slot(text, corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
     corrected = fix_punct(text, corrected)
+    # 모델이 지운 단락 제목([Body], ♡ Introduction, (Rebuttal)) 되살리기: 맨 마지막에 원문 그대로 넣는다 (programs/essay/terms.py)
+    corrected = fix_heading(text, corrected)
     # grammar는 모델이 고친 양으로 서버가 계산 (programs/essay/rubric.py grammar_score)
     scores = clamp({**out.scores.model_dump(), "grammar": grammar_score(text, corrected)})
     total_score = total(scores)

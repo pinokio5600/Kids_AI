@@ -6,7 +6,7 @@
 """
 import unittest
 
-from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
+from programs.essay.terms import (fix_heading, fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
                                   fix_sound_slot)
 
 
@@ -122,3 +122,29 @@ class SoundSlot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Heading(unittest.TestCase):
+    def test_restored(self):
+        cases = [
+            ("[Body]\nI like dogs.\n[Conclusion] Thank you for listening.",
+             "I like dogs.\nThank you for listening.",
+             "[Body]\nI like dogs.\n[Conclusion] Thank you for listening."),
+            ("♡ Introduction Hello, my name is Tom.\n♡ Body\nI like cats.",
+             "Hello, my name is Tom.\nI like cats.",
+             "♡ Introduction Hello, my name is Tom.\n♡ Body\nI like cats."),
+            ("Body:If ai develop, ai can work.", "If AI develops, AI can work.", "Body:If AI develops, AI can work."),
+            ("(Rebuttal)\nThe gov side said X.", "The gov side said X.", "(Rebuttal)\nThe gov side said X."),
+        ]
+        for o, c, want in cases:
+            self.assertEqual(fix_heading(o, c), want)
+
+    def test_kept(self):
+        cases = [
+            ("[Body]\nI like dogs.", "Body\nI like dogs."),                    # 괄호만 바꾼 제목은 있는 것으로 본다
+            ("Body language is important.", "Body language is important."),  # 제목이 아닌 아이 문장
+            ("[Body]\nI like dogs.", "Totally different text."),             # 자리를 못 찾으면 넣지 않는다
+            ("♡ Body\nI like dogs. I like cats.", "Hello. I like dogs. I like cats."),  # 합친 줄 중간에는 넣지 않는다
+        ]
+        for o, c in cases:
+            self.assertEqual(fix_heading(o, c), c)
