@@ -61,14 +61,18 @@ class ClassSpacing(unittest.TestCase):
                            ("l am in Nay2m.", "I am in Navy 2M.", "I am in Navy2M."),
                            ("I am in Navy3m.", "I am in Navy 3M.", "I am in Navy3M."),
                            ("I'm in PurpleG2M.", "I'm in Purple G2M.", "I'm in PurpleG2M."),
-                           ("I'm in Yeoul1T.", "I'm in Yeoul 1T.", "I'm in Yeoul1T.")]:
+                           ("I'm in Yeoul1T.", "I'm in Yeoul 1T.", "I'm in Yeoul1T."),
+                           ("I'm navyT.", "I'm Navy T.", "I'm NavyT."),          # 번호 없는 반 (12-16 배치)
+                           ("I'm in purpleT.", "I'm in Purple T.", "I'm in PurpleT.")]:
             self.assertEqual(fix_class_spacing(o, c), want)
 
     def test_kept(self):
         for o, c in [("I'm in Navy 3m.", "I'm in Navy 3M."),  # 아이가 띄어 씀
                      ("I'm in Navy3m and my friend is in Navy 2M.", "I'm in Navy3M and my friend is in Navy 2M."),
                      ("I am in Navy.", "I am in Navy 3M."),  # 원문에 붙여 쓴 반 이름이 없다
-                     ("I came fro9m Busan in 2 months.", "I came from Busan in 2 months.")]:
+                     ("I came fro9m Busan in 2 months.", "I came from Busan in 2 months."),
+                     ("I'm in Navy T.", "I'm in Navy T."),
+                     ("Then that ride is fun.", "The T-express is fun.")]:  # 흔한 단어 + 글자는 붙이지 않는다
             self.assertEqual(fix_class_spacing(o, c), c)
 
 
@@ -80,7 +84,10 @@ class ClassNumber(unittest.TestCase):
                            ("I'm in Navy. Today I will talk.", "I'm in Navy 1M. Today I will talk.",
                             "I'm in Navy. Today I will talk."),
                            ("I am in Navy m. Today", "I am in Navy 1M. Today", "I am in Navy M. Today"),
-                           ("i am in sammul t l am happy", "I am in Sammul 3M. I am happy", "I am in Sammul T. I am happy")]:
+                           ("i am in sammul t l am happy", "I am in Sammul 3M. I am happy", "I am in Sammul T. I am happy"),
+                           # name 오타 "nave is"를 반 이름+번호로 보지 않는다 (12-16 배치)
+                           ("Hello, my nave is Tom and i'm Navy m .", "Hello, my name is Tom and I'm Navy 1M.",
+                            "Hello, my name is Tom and I'm Navy M.")]:
             self.assertEqual(fix_class_number(o, c), want)
 
     def test_kept(self):
@@ -89,6 +96,7 @@ class ClassNumber(unittest.TestCase):
                      ("I am in navy 2n", "I am in Navy 2M"),          # 원문에 숫자
                      ("I am navylm. Today", "I am Navy 1M. Today"),   # l = 1 오타
                      ("I am in Navy IM.", "I am in Navy 1M."),        # I = 1 오타
+                     ("I am in Navy I M ", "I am in Navy 1M."),
                      ("I'm in navy one", "I'm in Navy 1M"),           # 번호를 글자로
                      ("I'm in sammul threeM.", "I'm in Sammul 3M.")]:
             self.assertEqual(fix_class_number(o, c), c)
@@ -99,6 +107,10 @@ class ClassNumber(unittest.TestCase):
         self.assertEqual(fix_class_number("I am in navy 3m", "I am in Navy 1M"), "I am in Navy 3M")
         self.assertEqual(fix_class_spacing("i'm Nany2m.", fix_class_number("i'm Nany2m.", "I'm Navy 1M.")),
                          "I'm Navy2M.")
+        # 아이가 쓴 반 글자(T/M)를 바꾼 것 (12-16 배치 "Navy1T" -> "Navy 1M")
+        o = "Hello, my name is Tom and l`m Navy1T."
+        self.assertEqual(fix_class_spacing(o, fix_class_number(o, "Hello, my name is Tom and I'm Navy 1M.")),
+                         "Hello, my name is Tom and I'm Navy1T.")
 
 
 class SoundSlot(unittest.TestCase):

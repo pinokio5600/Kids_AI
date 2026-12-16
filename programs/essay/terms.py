@@ -154,6 +154,7 @@ _SPLIT_CLASS = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]+(?: [A-Za-z])?) ([A-Za-z]?
 
 def fix_class_spacing(original: str, corrected: str) -> str:
     """원문에서 붙여 쓴 반 이름을 첨삭본에서 띄웠으면 다시 붙인다 ("nevy3M" -> "Navy 3M" -> "Navy3M")"""
+    corrected = _glue_letter_class(original, corrected)
     glued = [(m[1].lower(), m[2], m[3].lower()) for m in _GLUED_CLASS.finditer(original)]
     if not glued:
         return corrected
@@ -168,6 +169,28 @@ def fix_class_spacing(original: str, corrected: str) -> str:
                 return letters + m[3] + m[4]
         return m[0]
     return _SPLIT_CLASS.sub(sub, corrected)
+
+
+def _glue_letter_class(original: str, corrected: str) -> str:
+    """번호 없이 붙여 쓴 반 이름도 붙인 대로 ("navyT" -> "Navy T" -> "NavyT", 12-16 배치).
+    원문에 그 글자들이 붙은 낱말로 있고 띄어 쓴 꼴은 없을 때만"""
+    o_words = {w.lower() for w in re.findall(r"[A-Za-z]+", original)}
+    o_low = original.lower()
+
+    def sub(m):
+        if m[0].lower() in o_low:
+            return m[0]
+        glued = (m[1] + m[2]).lower()
+        # 원문에 붙은 꼴이 그대로 있으면 붙인다 ("purpleT"). 비슷한 철자로 찾을 때는 흔한 영어 단어를 뺀다
+        # ("The T-express"를 원문 "that"과 비슷하다고 "TheT"로 붙였다)
+        if glued in o_words or m[1].lower() not in COMMON_WORDS and any(
+                len(w) == len(glued) and w[-1] == glued[-1] and _close(w[:-1], m[1].lower()) for w in o_words):
+            return m[1] + m[2]
+        return m[0]
+    return _SPLIT_LETTER_CLASS.sub(sub, corrected)
+
+
+_SPLIT_LETTER_CLASS = re.compile(r"(?<![A-Za-z0-9])([A-Z][a-z]{2,}) ([MT])(?![A-Za-z0-9\-])")
 
 
 # ---- 반 번호 지어내기 막기 (2026-12-15) ----
@@ -200,6 +223,10 @@ def fix_class_number(original: str, corrected: str) -> str:
                     if own and own[1] != m[2]:  # 아이가 쓴 번호와 다르다
                         k = m.start(2) - m.start()
                         return m[0][:k] + own[1] + m[0][k + 1:]
+                    # 아이가 쓴 반 글자(T/M)를 바꾼 것도 되돌린다: "Navy1T" -> "Navy 1M" (12-16 배치)
+                    let = re.match(r" ?\d ?([MmTt])(?![A-Za-z])", line[w.end():])
+                    if own and let and let[1].lower() != m[3].lower():
+                        return m[0][:-1] + let[1].upper()
                     return m[0]  # 번호가 있다 (숫자, "navylm")
                 nxt = re.match(r"\s*(\S+)", line[w.end():])
                 nxt = nxt[1].rstrip(".,!?;:_").lower() if nxt else ""
@@ -207,7 +234,11 @@ def fix_class_number(original: str, corrected: str) -> str:
                     found.append(tok[-1])
                 elif nxt in ("m", "t"):
                     found.append(nxt)
-                elif nxt and (len(nxt) <= 2 or nxt.startswith(tuple(_NUMBER_WORDS))):
+                # 뒤가 흔한 단어(is, in, am)면 번호가 아니다: "my nave is Tom and i'm Navy m" (12-16 배치,
+                # name 오타 nave를 Navy로 보고 "is"를 번호로 봐서 지어낸 "1M"을 못 뺐다)
+                # i, l은 숫자 1로 쓴 것이다 ("Navy I M")
+                elif nxt and (len(nxt) <= 2 and (nxt not in COMMON_WORDS or nxt in ("i", "l"))
+                              or nxt.startswith(tuple(_NUMBER_WORDS))):
                     return m[0]  # 번호를 글자로 쓴 것일 수 있다 ("IM", "$M", "three", "oneToday")
                 else:
                     found.append("")
