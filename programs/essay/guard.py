@@ -742,6 +742,24 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         else:
             c_words.setdefault(sent[min(i1, len(sent) - 1)], set()).update(w.lower() for w in cw[j1:j2])
             c_seq.setdefault(sent[min(i1, len(sent) - 1)], []).extend(cw[j1:j2])
+    # 빠진 닫는 따옴표 채우기는 quote로 되돌리지 않는다 (2026-12-15 Gemma 배치 다시 돌리기 198편 중 7편:
+    # 디베이트 주제를 'X. 로 열고 닫지 않은 줄). 원문 그 줄에 그 따옴표가 홀수 개이고, 하나만 넣었고,
+    # 넣은 자리가 문장 끝 부호 바로 뒤일 때만. 따옴표 종류 바꾸기, 새 따옴표 짝 넣기는 지금처럼 되돌린다
+    o_para = _para_ids(o, original)
+    oq_line: dict = {}
+    for x in oq:
+        oq_line[(o_para[x], _qfam(ow[x]))] = oq_line.get((o_para[x], _qfam(ow[x])), 0) + 1
+
+    def closes_pair(i1, i2, j1, j2):
+        added = [x for x in range(j1, j2) if x in cq]
+        if len(added) != 1 or any(x in oq for x in range(i1, i2)):
+            return False
+        x = added[0]
+        if x == 0 or cw[x - 1] not in _SENT_END or not o_para:
+            return False
+        line = o_para[min(max(i1 - 1, 0), len(o_para) - 1)]
+        return oq_line.get((line, _qfam(cw[x])), 0) % 2 == 1
+
     for _, i1, i2, j1, j2 in ops:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
@@ -753,6 +771,8 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
         why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()),
                           " ".join(o_sent.get(s, [])), c_seq.get(s, []), c_start)
+        if why == ["quote"] and closes_pair(i1, i2, j1, j2):
+            why = []
         op_why.append(why)
         if why:
             why_by_sent.setdefault(s, set()).update(why)

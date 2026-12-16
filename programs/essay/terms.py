@@ -245,7 +245,9 @@ def fix_sound_slot(original: str, corrected: str) -> str:
         ow, cw = _slot_words(o), _slot_words(m[2])
         # 같은 말의 다른 꼴은 앞부분이 그대로일 때만 (slurp -> slurpy). squid -> squishy는 앞 4글자가 같아도 다른 말
         kept = any(a.startswith(b) or b.startswith(a) or _close(a, b) for a in ow for b in cw)
-        if ow and cw and not kept and not _HANGUL_RE.search(o):
+        # 빈칸에 "when"이 들어 있으면 아이가 소리말을 안 쓴 것이다 ("It sounds when it raw when i eat"):
+        # 되돌리면 "It sounds when it raw when I eat it raw."가 된다
+        if ow and cw and not kept and not _HANGUL_RE.search(o) and not re.search(r"\bwhen\b", o, re.I):
             out.append(corrected[last:m.start(2)] + o.strip())
             last = m.end(2)
     return "".join(out) + corrected[last:] if out else corrected

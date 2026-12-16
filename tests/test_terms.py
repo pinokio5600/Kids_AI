@@ -114,7 +114,9 @@ class SoundSlot(unittest.TestCase):
         for o, c in [("It sound slurp when l eat .", "It sounds slurpy when I eat it."),
                      ("It sounds squid snack when I eat .", "It sounds like a squid snack when I eat it."),
                      ("It sounds eat a meat sounds when I eat.", "It sounds like eating meat when I eat it."),
-                     ("It sounds when it raw when i eat.", "It sounds raw when I eat it.")]:
+                     ("It sounds when it raw when i eat.", "It sounds raw when I eat it."),
+                     # 빈칸에 소리말이 없다: 되돌리면 "It sounds when it raw when I eat it raw."
+                     ("It sounds when it raw when i eat.", "It sounds crunchy when I eat it raw.")]:
             self.assertEqual(fix_sound_slot(o, c), c)
 
 
