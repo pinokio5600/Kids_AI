@@ -208,18 +208,24 @@ def _unglue(w: str) -> str:
 # "do nt" "does't" "didnot" "cant't" "could;nt" -> 모델이 not / doesn't로 고치면 부정어가 늘었다고 되돌렸다)
 _NEG_GLUED = {"dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "havent", "hasnt", "hadnt", "couldnt",
               "wouldnt", "shouldnt", "cant", "wont", "dosent", "dosnt", "doesent", "didint", "donot", "doesnot",
-              "didnot", "isnot", "arenot", "wasnot", "werenot", "cannt", "nt"}
+              "didnot", "isnot", "arenot", "wasnot", "werenot", "cannt", "nt",
+              # 't가 잘린 것 ("my team didn'" -> 토큰 "didn"): 영어 낱말이 아니라서 넣는다. "don"(이름) "haven"(낱말)은 뺀다
+              "didn", "doesn", "couldn", "wouldn", "shouldn", "isn", "wasn", "weren", "aren", "hasn", "hadn"}
 # n 없이 't만 붙인 것은 앞이 조동사일 때만 부정어다 ("does't" "should't" "dont't" "cant't").
 # "I't"(It 오타)를 부정어로 세면 모델이 맞게 지운 것을 되돌린다 (58k·모델 출력 확인)
 _AUX_T = {"do", "does", "did", "dose", "doe", "dos", "should", "shoud", "could", "coud", "would", "woud", "is", "was",
           "are", "were", "ca", "can", "cant", "dont", "have", "has", "had", "must", "wo", "need"}
 
 
+_AUX_S = {"could", "would", "should", "does", "did", "is", "was", "were", "are", "has", "have", "had", "ca", "wo"}
+
+
 def _is_neg(w: str) -> bool:
     w = _unglue(w)
     lw = w.lower().replace("’", "'")
     return lw in NEGATIONS or lw.endswith("n't") or lw in _NEG_GLUED or _against(w) or \
-        lw.endswith("'t") and re.sub(r"n?'t$", "", lw) in _AUX_T
+        lw.endswith("'t") and re.sub(r"n?'t$", "", lw) in _AUX_T or \
+        lw.endswith("n's") and lw[:-3] in _AUX_S  # "couldn's" (t를 s로 침, 2026-12-16 개발셋)
 
 
 # 부정어가 꾸미는 말을 찾을 때 건너뛰는 말 (조동사·be동사·관사·부사)
@@ -772,6 +778,20 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         line = o_para[min(max(i1 - 1, 0), len(o_para) - 1)]
         return oq_line.get((line, _qfam(cw[x])), 0) % 2 == 1
 
+    # 쉼표·마침표를 닫는 따옴표 안으로 옮기기 ('"Love Shot",' -> '"Love Shot,"', 미국식)도 되돌리지 않는다
+    # (2026-12-16 개발셋 300편 되돌림 116건 중 따옴표 36건, 그 가운데 가장 흔한 경우). 같은 따옴표와 부호의 순서만 바뀐 것.
+    # 정렬하면 "따옴표 지우기 + 부호 뒤에 같은 따옴표 넣기" 두 덩어리로 나온다. 넣은 따옴표는 다음 문장 쪽에
+    # 붙어서, 한쪽 문장만 되돌리면 따옴표가 빠지거나 겹친다 ('song of the year. / "X"."). 두 덩어리는 함께 되돌린다
+    q_partner: dict = {}
+    for a, b in zip(ops, ops[1:]):
+        if (a[0] == "delete" and a[2] - a[1] == 1 and a[1] in oq and a[2] < len(ow) and ow[a[2]] in (",", ".")
+                and b[0] == "insert" and b[1] == b[2] == a[2] + 1 and b[4] - b[3] == 1 and b[3] in cq
+                and cw[b[3]] == ow[a[1]] and cw[b[3] - 1] == ow[a[2]]):
+            q_partner[a[1:]], q_partner[b[1:]] = b[1:], a[1:]
+
+    def punct_into_quote(i1, i2, j1, j2):
+        return (i1, i2, j1, j2) in q_partner
+
     for _, i1, i2, j1, j2 in ops:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
@@ -783,7 +803,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
         why = _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words.get(s, set()), c_words.get(s, set()),
                           " ".join(o_sent.get(s, [])), c_seq.get(s, []), c_start)
-        if why == ["quote"] and closes_pair(i1, i2, j1, j2):
+        if why == ["quote"] and (closes_pair(i1, i2, j1, j2) or punct_into_quote(i1, i2, j1, j2)):
             why = []
         op_why.append(why)
         if why:
@@ -1088,6 +1108,9 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         s, why = owner[k], op_why[k]
         k += 1
         touches = {sent[min(x, len(sent) - 1)] for x in range(i1, max(i2, i1 + 1))}
+        if (i1, i2, j1, j2) in q_partner:
+            p1, p2 = q_partner[(i1, i2, j1, j2)][:2]
+            touches |= {sent[min(x, len(sent) - 1)] for x in range(p1, max(p2, p1 + 1))}
         if touches & bad_sent or why:
             old = span(o, original, i1, i2)
             # 여는 따옴표로 끝나면 원문처럼 붙여 둔다 (motion,"children -> motion," children 방지, 2026-12-07)

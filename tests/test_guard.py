@@ -285,6 +285,19 @@ class QuoteAndSpacing(unittest.TestCase):
         self.assertEqual(out, 'I like the word "hope" a lot.')
 
 
+class QuoteMove(unittest.TestCase):
+    def test_quote_move_reverted_together(self):
+        # 다음 문장이 되돌려져도 따옴표가 빠지거나 겹치지 않는다 (옮긴 따옴표 두 조각은 함께)
+        out, _ = guard("Third prize is 'song of the year'. It is not given to a singer.",
+                       "Third prize is 'song of the year.' It is given to a singer.")
+        self.assertEqual(out.count("'"), 2)
+        self.assertIn("'song of the year'.", out)
+
+    def test_quote_type_change_still_reverted(self):
+        out, reverted = guard('He said "go". Then he left.', "He said 'go.' Then he left.")
+        self.assertEqual(out, 'He said "go". Then he left.')
+
+
 class Pass(unittest.TestCase):
     def check(self, original, corrected):
         out, reverted = guard(original, corrected)
@@ -298,6 +311,17 @@ class Pass(unittest.TestCase):
                      ("It is so powerful that we cant't relax.", "It is so powerful that we can't relax."),
                      ("So, we should't just talk to them.", "So, we shouldn't just talk to them.")]:
             self.check(o, c)
+
+    def test_truncated_negation_fixed(self):
+        # 't가 잘리거나 s로 친 부정 축약형 (2026-12-16 개발셋)
+        self.check("But I was tired because My team didn' t want to play.", "But I was tired because my team didn't want to play.")
+        self.check("so i couldn's understand them.", "so I couldn't understand them.")
+
+    def test_punct_moved_into_quote(self):
+        # 쉼표·마침표를 닫는 따옴표 안으로 (미국식). 같은 문장의 다른 교정까지 되돌려졌다 (2026-12-16 개발셋 따옴표 36건)
+        self.check('I affirm that the motion, "virtual treatment should be used", should not be passed.',
+                   'I affirm that the motion, "Virtual treatment should be used," should not be passed.')
+        self.check('One of them is "La Tomatina". It is fun.', 'One of them is "La Tomatina." It is fun.')
 
     def test_it_typo_is_not_negation(self):
         # "I't"는 It 오타: 부정어로 세면 모델이 지운 것을 되돌린다
