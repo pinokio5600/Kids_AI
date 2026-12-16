@@ -37,7 +37,8 @@ _DROP_LINE = [
 # "Topic:The food I like Hello,my name is ... and l am in Nay2m."에서 자기소개 문장까지 줄째 지워져 아이 화면에서 사라졌다).
 # 본문 시작: 인사말(Hello / Hi / My name is / Good morning), 또는 주제 문장 뒤의 질문이 아닌 문장.
 # 주제에 딸린 질문("...color? Why?", "...live on Mars? If possible, would you move to Mars?")은 주제로 본다 (58k 원문 확인).
-_TOPIC_HEAD = re.compile(r"^\s*[<〈\[(（]?\s*topic\s*[)）\]〉>]?\s*[:：]", re.I)
+# 구분 기호는 : 말고 ; - 도 쓴다 ("Topic-The food I like" 12-16 배치, "Topic; What are tariffs" 58k 원문 4편)
+_TOPIC_HEAD = re.compile(r"^\s*[<〈\[(（]?\s*topic\s*[)）\]〉>]?\s*[:：;\-–]", re.I)
 _GREETING = re.compile(r"\b(?:hello|hi|hey|good\s+(?:morning|afternoon|evening)|my\s+name\s+is)(?=[\s,.!]|$)", re.I)
 _SENT_BREAK = re.compile(r"[.?!]+[\"”’')\]]*\s+(?=[A-Z\"“])")
 

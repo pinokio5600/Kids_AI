@@ -66,6 +66,13 @@ class TopicLine(unittest.TestCase):
                      "Topic : Will people live on Mars? If possible, would you move to Mars?"]:
             self.assertEqual(strip_scaffolding(line + "\nI like blue."), "I like blue.")
 
+    def test_other_separators(self):
+        """콜론 대신 ; - 를 쓴 주제 줄 (2026-12-16 배치)"""
+        for line in ["Topic-The food I like", "Topic - The food I like", "Topic; What are tariffs?"]:
+            self.assertEqual(strip_scaffolding(line + "\nI like blue."), "I like blue.")
+        # Topics 같은 낱말로 시작하는 본문은 건드리지 않는다
+        self.assertEqual(strip_scaffolding("Topics-wise, I like blue."), "Topics-wise, I like blue.")
+
     def test_other_template_line_still_dropped(self):
         self.assertEqual(strip_scaffolding("Topic: A pet I want ?Introduce yourself to everyone ex) Hi. I'm Tim.\n"
                                            "Hello, I'm mina."), "Hello, I'm mina.")
