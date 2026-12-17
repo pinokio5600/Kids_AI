@@ -36,6 +36,16 @@ class ModelOutput(BaseModel):
 # 문구를 바꿔 봤다가 버린 것 (slimB 기준): 줄바꿈 더 엄격히 7 : 20, 다시 읽기 문구 14 : 15,
 #   지어내기 금지 9 : 10, 반 이름 예시 바꾸기(대문자 못 고침), 규칙 순서 23 : 16(p=0.34), 비슷한 규칙 합치기 9 : 16,
 #   "단수 하나 때문에 It tastes를 They taste로 바꾸지 마라" 15 : 13. 시제·조동사·주어 지키기 18 : 17.
+# 지어낸 예시 2개 (2026-12-17 추가): 틀린 것은 다 고치고 아이 말은 그대로 두는 모습을 보여 준다.
+#   개발셋 22 : 8 (p=0.016), 평가셋 1,200편 21 : 11. 지금 프롬프트만 고치던 진짜 오류 약 4문장을 놓치고
+#   새로 약 45문장을 더 고친다. 예시의 "soccer, and" 때문에 and 앞 쉼표가 늘어난다
+#   (평가셋 398 -> 576, 디베이트 첫 줄 "... Minister, and I am here" 183줄 중 39 -> 141). 맞는 교정이라 둔다.
+#   쉼표를 뺀 예시는 쉼표가 원래대로(424) 돌아오지만 효과도 사라졌다 (개발셋 15 : 11, 평가셋 22 : 25).
+#   예시 단어(park, soccer 등)가 아이 글 첨삭에 섞여 들어간 일은 없었다.
+# 그 밖에 이 판(slimB) 위에서 시험하고 버린 것 (개발셋, 바꾼 쪽 : 기준):
+#   채점 부분 빼기 17 : 15 (첨삭과 채점이 서로 방해하지 않음), 빠진 주어는 앞뒤 문장 주어로 19 : 19,
+#   아이 따옴표 그대로 15 : 23, 이름 예시 Jeju -> Gangnam 16 : 16, 주제 줄의 찬반 문장 빼기 10 : 16,
+#   첨삭 규칙을 채점 역할 앞으로 11 : 14 (채점이 짜짐: C 6 -> 19편), thinking 켜기 (한 편 약 170초, 답이 비어 실패).
 # 재첨삭 프롬프트(build_retry_messages)는 평가한 그대로 공통 규칙(FIX_RULES)을 쓴다.
 CORRECTION_RULES = """How to correct (VERY IMPORTANT):
 - Fix ONLY real errors: grammar, spelling, capitalization, punctuation, and missing or
@@ -51,7 +61,13 @@ CORRECTION_RULES = """How to correct (VERY IMPORTANT):
   "yesterday I go"), wrong prepositions ("interested about"), wrong word forms ("a health food"
   -> "a healthy food"), singular/plural, missing articles, and missing subjects or verbs.
 - Keep the same line breaks and paragraph order as the original.
-- Return the WHOLE essay in "corrected", including sentences that needed no changes."""
+- Return the WHOLE essay in "corrected", including sentences that needed no changes.
+
+Examples (original -> corrected):
+"yesterday i go to park with my freind. we play soccer, it was very fun"
+-> "Yesterday I went to the park with my friend. We played soccer, and it was very fun."
+"I think robot pet is more better because they dont need food."
+-> "I think robot pets are better because they don't need food.\""""
 
 # 첨삭 호출 안의 제안 지시는 한 줄만 둔다. 실제 제안은 따로 부르는 호출(build_suggestion_messages)이 만들고,
 # 이 호출의 suggestions는 쓰지 않는다. 긴 규칙을 빼도 첨삭은 나빠지지 않았다 (2026-12-16 빼기 실험).

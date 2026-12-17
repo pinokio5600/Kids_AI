@@ -28,7 +28,7 @@ data/                 아이들 데이터 (git 제외, 아래 참고)
 
 | 용도 | 모델 | 어디서 정하나 | 비고 |
 |---|---|---|---|
-| 에세이 첨삭·채점 (API `/essay`, 새벽 2시 배치) | Ollama `gemma4:26b-a4b-it-qat` (MoE 26B, 한 번에 4B, QAT 4bit, 약 16GB) | `.env` `DEFAULT_MODEL` | 2026-12-15 `qwen3.5:9b-mtp-q4_K_M`에서 바꿈 (평가셋 가린 비교 50 : 20, 한 편 약 5초). temperature 0, seed 0, thinking 끔, `NUM_CTX` 16384. 한 편에 호출 2번: 첨삭·채점 → 개선 제안 (2026-11-26부터). 첨삭 프롬프트는 2026-12-16 빼기 실험으로 줄임 (6,437자 → 3,347자, 평가셋 가린 비교 31 : 27로 같고 놓치는 오류보다 새로 고치는 오류가 많음). 제안은 '다음 글을 더 잘 쓰는 법' 중심, 프로그램이 센 실수 종류를 넣음 (2026-11-27). 되돌린 문장이 있으면 재첨삭 1번, 입장 검사에 걸린 글은 thinking 켠 판정 1번 더 (2026-12-01, `ESSAY_SIDE_CHECK`) |
+| 에세이 첨삭·채점 (API `/essay`, 새벽 2시 배치) | Ollama `gemma4:26b-a4b-it-qat` (MoE 26B, 한 번에 4B, QAT 4bit, 약 16GB) | `.env` `DEFAULT_MODEL` | 2026-12-15 `qwen3.5:9b-mtp-q4_K_M`에서 바꿈 (평가셋 가린 비교 50 : 20, 한 편 약 5초). temperature 0, seed 0, thinking 끔, `NUM_CTX` 16384. 한 편에 호출 2번: 첨삭·채점 → 개선 제안 (2026-11-26부터). 첨삭 프롬프트는 2026-12-16 빼기 실험으로 줄임 (6,437자 → 3,347자, 평가셋 가린 비교 31 : 27로 같고 놓치는 오류보다 새로 고치는 오류가 많음). 2026-12-17 지어낸 첨삭 예시 2개 추가 (평가셋 가린 비교 21 : 11, and 앞 쉼표 교정은 늘어남). 제안은 '다음 글을 더 잘 쓰는 법' 중심, 프로그램이 센 실수 종류를 넣음 (2026-11-27). 되돌린 문장이 있으면 재첨삭 1번, 입장 검사에 걸린 글은 thinking 켠 판정 1번 더 (2026-12-01, `ESSAY_SIDE_CHECK`) |
 | 문법 교정 `/grammar`, 대화 `/chat`, 디베이트 채점 | 위와 같음 | `.env` `DEFAULT_MODEL` | 요청에 `model`을 넣으면 그 모델 사용. 2026-12-15 `qwen3.5:9b-mtp-q4_K_M`에서 함께 바꿈 (디베이트 채점은 Gemma로 아직 다시 확인 안 함) |
 | 포트폴리오 받아쓰기 (STT) | faster-whisper `large-v3` | `.env` `STT_MODEL` (기본 large-v3), `STT_DEVICE` (기본 cuda) | 첫 요청 때 불러옴 |
 | 디베이트 화자 분리 (개발 중) | pyannote.audio 4.1.1 `pyannote/speaker-diarization-community-1` | 코드 | `.venv-debate`, 처음 한 번 `.env` `HF_TOKEN`으로 받음. 이후 서버 캐시에서 실행 |
