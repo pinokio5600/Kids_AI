@@ -39,13 +39,17 @@ _DROP_LINE = [
 # 주제에 딸린 질문("...color? Why?", "...live on Mars? If possible, would you move to Mars?")은 주제로 본다 (58k 원문 확인).
 # 구분 기호는 : 말고 ; - 도 쓴다 ("Topic-The food I like" 12-16 배치, "Topic; What are tariffs" 58k 원문 4편)
 _TOPIC_HEAD = re.compile(r"^\s*[<〈\[(（]?\s*topic\s*[)）\]〉>]?\s*[:：;\-–]", re.I)
+# 구분 기호 없이 쓴 주제 줄 ("topic the food i like" 12-17 배치, "Topic. The world - famous ..." 58k):
+# 글의 첫 줄이거나 앞 줄이 문장 부호로 끝난 둘째 줄일 때만 본다 (앞 문장이 "this / topic ." 로 줄바꿈된 글이 있다).
+# "Topic is / was / of / name / sentence / that ..."은 아이가 쓴 문장이나 단락 이름이라 두지 않는다.
+_TOPIC_LOOSE = re.compile(r"^\s*topic(?:\s+|\s*\.\s*)(?!(?:is|was|of|name|sentence|that)\b)(?=\S)", re.I)
 _GREETING = re.compile(r"\b(?:hello|hi|hey|good\s+(?:morning|afternoon|evening)|my\s+name\s+is)(?=[\s,.!]|$)", re.I)
 _SENT_BREAK = re.compile(r"[.?!]+[\"”’')\]]*\s+(?=[A-Z\"“])")
 
 
-def _after_topic(line: str) -> str:
+def _after_topic(line: str, head: re.Match) -> str:
     """Topic 줄에서 주제 뒤에 이어 쓴 본문 (없으면 "")"""
-    rest = line[_TOPIC_HEAD.match(line).end():]
+    rest = line[head.end():]
     g = _GREETING.search(rest)
     if g and g.start() > 0:
         return rest[g.start():].strip()
@@ -122,11 +126,17 @@ def _drop_english_label(m: re.Match) -> str:
 
 def strip_scaffolding(text: str) -> str:
     out = []
+    seen = []  # 지금까지 나온 내용 있는 원문 줄
     for line in text.splitlines():
         if any(p.search(line) for p in _DROP_LINE):
             continue
-        if _TOPIC_HEAD.match(line):
-            line = _after_topic(line)
+        head = _TOPIC_HEAD.match(line)
+        if not head and (not seen or (len(seen) == 1 and re.search(r"[.?!:)]\s*$", seen[0]))):
+            head = _TOPIC_LOOSE.match(line)
+        if line.strip():
+            seen.append(line)
+        if head:
+            line = _after_topic(line, head)
             if not line:
                 continue
         m = _MARKER.match(line)

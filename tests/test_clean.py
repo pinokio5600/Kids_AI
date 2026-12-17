@@ -73,6 +73,19 @@ class TopicLine(unittest.TestCase):
         # Topics 같은 낱말로 시작하는 본문은 건드리지 않는다
         self.assertEqual(strip_scaffolding("Topics-wise, I like blue."), "Topics-wise, I like blue.")
 
+    def test_topic_without_separator(self):
+        # 첫 줄의 "topic the food i like" (12-17 배치), "Topic. The world - famous ..." (58k)
+        for line in ("topic the food i like", "Topic. The world - famous natural place I want to visit",
+                     "Topic If you were elected class president,what would your campaign promises be?"):
+            self.assertEqual(strip_scaffolding(line + "\nhello, my name is Tom."), "hello, my name is Tom.")
+        # 아이가 쓴 문장, 단락 이름, 앞 줄에서 이어지는 "topic ."은 그대로
+        for text in ("Topic is what can we do with quantum technology.\nWe can use it.",
+                     "Hello, my name is Tom.\nTopic sentence: My argument is danger of misuse.",
+                     "We need to know about this\ntopic . A civic group is an organization."):
+            self.assertEqual(strip_scaffolding(text), text)
+        # 셋째 줄 이후의 "Topic ..."은 본문
+        self.assertEqual(strip_scaffolding("Hi.\nI am Tom.\nTopic AI is fun.\n"), "Hi.\nI am Tom.\nTopic AI is fun.")
+
     def test_other_template_line_still_dropped(self):
         self.assertEqual(strip_scaffolding("Topic: A pet I want ?Introduce yourself to everyone ex) Hi. I'm Tim.\n"
                                            "Hello, I'm mina."), "Hello, I'm mina.")
