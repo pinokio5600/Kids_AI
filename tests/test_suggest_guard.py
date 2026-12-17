@@ -97,3 +97,31 @@ class Kept(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExampleAndRealFilter(unittest.TestCase):
+    """예시·실존 인물 필터 좁히기 (2026-12-17, Gemma 개발셋)"""
+    ESSAY = ("I think students should have a class president.\n"
+             "The most important reason is that a president builds trust in the class.\n"
+             "The next important reason is that a president helps with homework.\n"
+             "For example, my class president helped me with my math homework.\n"
+             "Therefore, every class needs a president.")
+
+    def kept(self, s):
+        return filter_suggestions(self.ESSAY, [s], self.ESSAY)[0]
+
+    def test_example_for_reason_without_example_kept(self):
+        self.assertTrue(self.kept("Add an example for your reason about trust."))
+
+    def test_example_for_reason_with_example_dropped(self):
+        self.assertFalse(self.kept("Add an example for the homework reason."))
+
+    def test_generic_example_dropped(self):
+        self.assertFalse(self.kept("Add more examples to support your ideas."))
+
+    def test_real_as_topic_word_kept(self):
+        essay = "I think real pets are better than AI pets.\nReal pets love us.\nSo real pets are better."
+        self.assertTrue(filter_suggestions(essay, ["Tell why real pets give more happiness."], essay)[0])
+
+    def test_real_example_dropped(self):
+        self.assertFalse(self.kept("Add a real example of a president who helped a class."))

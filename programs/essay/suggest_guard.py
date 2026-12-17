@@ -43,6 +43,15 @@ _LOWER_I = re.compile(r"(?<![\w'’])i(?![\w'’])")
 _SUG_TRANSITION = re.compile(r"transition|linking words?|connecting words?|connect(?:ing)? (?:your|the) (?:ideas|sentences|paragraphs|reasons)", re.I)
 _SUG_EXAMPLE = re.compile(r"\b(?:add|give|include|use|provide|support\b.*\bwith)\b.*\bexamples?\b", re.I)
 _SUG_EXAMPLE_DEEPER = re.compile(r"\bexplain\b|\bdepth\b|\bdetail|\bmore specific|\bdevelop|\bpersonal\b", re.I)
+# 이미 예시가 있는 글에서 지우는 것은 어느 이유인지 짚지 않은 막연한 예시 제안만 ("Add more examples to support your ideas").
+# Gemma는 "Add an example for your reason about trust"처럼 예시가 없는 이유를 짚는데, 글 어딘가에 For example /
+# such as가 한 번만 있어도 지웠다 (2026-12-17 개발셋 300편: 48개 중 36개가 좋은 제안, 14편은 제안이 0개로 남음).
+# 제안에 이 말들 말고 글에 나온 낱말이 있으면 짚은 것으로 본다.
+_SUG_GENERIC = set("""add give include use provide support more an a one another some example examples to your you
+ideas idea opinion opinions reason reasons point points each every essay writing make makes stronger better clear
+clearer with for of about the it them this that these those help show how why can could would will in on and or
+argument arguments body paragraph paragraphs sentence sentences part parts main just also least real life
+everyday simple own story""".split())
 _SUG_CONCLUSION = re.compile(r"\b(?:add|write|include|make|end|finish)\b.*\bconclu(?:sion|ding)\b|\brestate\b|\bsumm(?:ary|arize)\b.*\bend\b|"
                              r"\b(?:opinion|idea)\b.*\bagain\b|\bat the (?:very )?end\b", re.I)  # 낮은 레벨: "says your opinion again at the end"
 # 있는 결론을 낫게 하라는 제안은 남긴다: "... instead of just repeating", "Clarify the conclusion by explaining ..."
@@ -61,7 +70,10 @@ _SUG_TENSE = re.compile(r"past tense|verb tenses?|\btenses?\b", re.I)
 _SUG_CAPITAL_ANY = re.compile(r"capital", re.I)
 # 실존 인물·발견·사건을 찾아야 하는 예시 요구: 프롬프트로 막아도 나온다 (2026-11-27 블라인드: 4~5학년 엉뚱함의 절반)
 # "a real example ...", "an example of a specific discovery ..." (famous·news는 글 내용에 흔해서 넣지 않았다)
-_SUG_REAL_WORLD = re.compile(r"\breal\b(?!-life| life)|\bexamples? of (?:a |an |one )?(?:specific |real )?"
+# "real" 한 단어로 거르면 주제 낱말("real pets", "a real dog", "a real villain")이 든 제안까지 지웠다 (2026-12-17 Gemma
+# 개발셋 3개 모두). 실제 사례를 요구하는 말만 거른다.
+_SUG_REAL_WORLD = re.compile(r"\breal(?:[- ]world)? (?:examples?|persons?|people|events?|stor(?:y|ies)|facts?|news|cases?|names?)\b|"
+                             r"\bexamples? of (?:a |an |one )?(?:specific |real )?"
                              r"(?:discover(?:y|ies)|scientists?|inventors?|inventions?|technolog(?:y|ies)|medicines?|winners?)\b", re.I)
 # 입장 확인 제안 (2026-11-30): 모델이 직접 쓴 것은 지운다. 입장이 맞는 글에도 붙었다 (72편 중 4편).
 # 입장 판정 호출이 분명히 다를 때만 정해진 문장을 넣는다 (grade.py side_mismatch)
@@ -191,6 +203,26 @@ def _quotes_own_fix(essay: str, corrected: str, s: str) -> str:
     return ""
 
 
+def _names_essay_part(s: str, essay: str) -> bool:
+    """제안이 글의 어느 이유·내용을 짚는가 (막연한 말 말고 글에 나온 낱말이 있다).
+    짚은 낱말이 이미 예시 문장(For example / such as ...)에 있으면 그 이유엔 예시가 있는 것이라 False"""
+    def keys(text):
+        ws = {w.lower() for w in _WORD.findall(text)}
+        return ws, {w[:5] for w in ws if len(w) >= 5}
+    words, stems = keys(essay)
+    sents = re.split(r"(?<=[.!?])\s*|\n+", essay)
+    ex_text = " ".join(x for x in sents if _HAS_EXAMPLE.search(x))
+    ex_words, ex_stems = keys(ex_text)
+    named = []
+    for w in _WORD.findall(s):
+        lw = w.lower()
+        if lw in _SUG_GENERIC or len(lw) < 3:
+            continue
+        if lw in words or len(lw) >= 5 and lw[:5] in stems:
+            named.append(lw)
+    return bool(named) and not any(w in ex_words or len(w) >= 5 and w[:5] in ex_stems for w in named)
+
+
 def filter_suggestions(essay: str, suggestions: list[str],
                        corrected: str | None = None) -> tuple[list[str], list[tuple[str, str]]]:
     """-> (남길 제안, [(지운 제안, 이유)]). corrected를 주면 첨삭에 실제로 있는 실수 종류로도 거른다."""
@@ -222,7 +254,8 @@ def filter_suggestions(essay: str, suggestions: list[str],
                 dropped.append((s, f"이미 연결어 {len(facts['transitions'])}개 사용"))
                 continue
             s = _HOWEVER_EXAMPLE.sub("", s)
-        if _SUG_EXAMPLE.search(s) and not _SUG_EXAMPLE_DEEPER.search(s) and facts["has_example"]:
+        if _SUG_EXAMPLE.search(s) and not _SUG_EXAMPLE_DEEPER.search(s) and facts["has_example"] and \
+                not _names_essay_part(s, essay):
             dropped.append((s, "이미 예시 있음"))
             continue
         if _SUG_COMMA_INTRO.search(s) and len(_INTRO_WITH_COMMA.findall(essay)) >= 2:
