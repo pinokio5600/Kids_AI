@@ -249,6 +249,26 @@ class QuoteAndSpacing(unittest.TestCase):
         out, _ = guard('That is the person"s will to find something new.', "That is the person's will to find something new.")
         self.assertEqual(out, "That is the person's will to find something new.")
 
+    def test_backtick_inside_word_not_quote(self):
+        # 단어 안에 잘못 친 ` (12-17 배치): 지워도 따옴표로 되돌리지 않는다. 따로 쓴 `hello`는 따옴표
+        out, _ = guard("a Nobel prize-`centered culture.", "a Nobel Prize-centered culture.")
+        self.assertEqual(out, "a Nobel Prize-centered culture.")
+        out, _ = guard("He said `hello` to me.", "He said hello to me.")
+        self.assertEqual(out, "He said `hello` to me.")
+        # 마침표에 붙인 여는 따옴표 `` 는 따옴표 (58k 선생님 첨삭)
+        out, _ = guard('I affirm the motion.``South Korea should not."', 'I affirm the motion. "South Korea should not."')
+        self.assertIn("``", out)
+
+    def test_know_typo_not_negation(self):
+        # "i dont no" -> "I don't know" (12-17 배치)는 부정어가 줄어든 게 아니다
+        out, _ = guard("it sounds is i dont no.", "It sounds like I don't know.")
+        self.assertEqual(out, "It sounds like I don't know.")
+        # 주어·부정어 뒤가 아닌 no는 그대로 부정어 ("have no friends" -> "know friends")
+        for o, c in (("I have no friends.", "I know friends."), ("There is no way.", "There is know way."),
+                     ("i dont no the answer.", "I know the answer.")):
+            out, _ = guard(o, c)
+            self.assertNotEqual(out, c)
+
     def test_glued_quote_still_counted(self):
         # 붙여 쓴 따옴표(is"There)는 아포스트로피가 아니라 따옴표다
         o = 'I give one argument which is"There are many cases". To elaborate, it is hard.'

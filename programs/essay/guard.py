@@ -432,6 +432,11 @@ def _quote_tokens(toks, text) -> list[int]:
             if t == "'" and k > 0 and toks[k - 1][0].lower().endswith("s") and \
                     toks[k - 1][1] + len(toks[k - 1][0]) == pos:
                 continue
+            # 단어 안에 양쪽이 붙은 ` ´ 는 따옴표가 아니라 잘못 친 글자 ("Nobel prize-`centered", 12-17 배치)
+            if text[pos:pos + len(t)] in ("`", "´") and 0 < k < len(toks) - 1 \
+                    and (toks[k - 1][0][-1:].isalpha() or toks[k - 1][0] == "-") and toks[k - 1][1] + len(toks[k - 1][0]) == pos \
+                    and toks[k + 1][1] == pos + len(t) and toks[k + 1][0][:1].isalpha():
+                continue
             out.append(k)
     return out
 
@@ -798,6 +803,11 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         d = _neg(cw[j1:j2]) - _neg(ow[i1:i2]) + _stance_against(cw, j1, j2) - _stance_against(ow, i1, i2)
         if d > 0:  # 늘어난 부정어가 원문의 부정어 오타를 고친 것이면 늘어난 게 아니다 ("mot fair" -> "not fair")
             d -= min(d, sum(map(_neg_typo, ow[i1:i2])))
+        if d < 0:  # know를 no로 잘못 쓴 것을 고치면 줄어든 게 아니다 ("i dont no" -> "I don't know", 12-17 배치).
+            # 주어나 부정어 바로 뒤의 no만 ("have no friends" -> "know friends"는 뜻이 바뀐다)
+            d += min(-d, sum(ow[k].lower() == "no" and k > 0 and (ow[k - 1].lower() in ("i", "you", "we", "they")
+                                                                   or _is_neg(ow[k - 1])) for k in range(i1, i2)),
+                     sum(w.lower() in ("know", "knows") for w in cw[j1:j2]) - sum(w.lower() in ("know", "knows") for w in ow[i1:i2]))
         delta[s] = delta.get(s, 0) + d
         # 제외하는 말은 부정어와 따로 센다 ("except participants" -> "those who did not participate"도 뜻이 바뀐다)
         delta_ex[s] = delta_ex.get(s, 0) + sum(map(_excl, cw[j1:j2])) - sum(map(_excl, ow[i1:i2]))
