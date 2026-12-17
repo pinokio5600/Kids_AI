@@ -42,6 +42,10 @@ class ModelOutput(BaseModel):
 #   (평가셋 398 -> 576, 디베이트 첫 줄 "... Minister, and I am here" 183줄 중 39 -> 141). 맞는 교정이라 둔다.
 #   쉼표를 뺀 예시는 쉼표가 원래대로(424) 돌아오지만 효과도 사라졌다 (개발셋 15 : 11, 평가셋 22 : 25).
 #   예시 단어(park, soccer 등)가 아이 글 첨삭에 섞여 들어간 일은 없었다.
+# Because 조각 문장 붙이기 (2026-12-17 추가): 아이들이 이유를 "Because ~." 따로 쓰는데 그대로 남았다.
+#   평가셋 1,200편: 남은 조각 문장 109 -> 65 (원문 165), 가린 비교 33 : 30 (Because 관련 곳만 7 : 2),
+#   줄 수 바뀐 글 391 -> 362, C 23 -> 20, 속도 같음. 개발셋 14 : 8. because가 두 번 든 문장이
+#   3개 늘었고 그중 어색한 것 2개 (이유 안에 이유). 같은 줄일 때만 붙여 줄바꿈 규칙과 부딪히지 않게 했다.
 # 그 밖에 이 판(slimB) 위에서 시험하고 버린 것 (개발셋, 바꾼 쪽 : 기준):
 #   채점 부분 빼기 17 : 15 (첨삭과 채점이 서로 방해하지 않음), 빠진 주어는 앞뒤 문장 주어로 19 : 19,
 #   아이 따옴표 그대로 15 : 23, 이름 예시 Jeju -> Gangnam 16 : 16, 주제 줄의 찬반 문장 빼기 10 : 16,
@@ -60,6 +64,9 @@ CORRECTION_RULES = """How to correct (VERY IMPORTANT):
   mistakes. These must always be fixed: verb forms (subject-verb agreement, tense, "can helps",
   "yesterday I go"), wrong prepositions ("interested about"), wrong word forms ("a health food"
   -> "a healthy food"), singular/plural, missing articles, and missing subjects or verbs.
+- A sentence that starts with "Because" and has no main clause is a fragment. Join it to the
+  sentence before it when both are on the same line: remove the period and write "because".
+  Leave "Why? Because ..." as it is.
 - Keep the same line breaks and paragraph order as the original.
 - Return the WHOLE essay in "corrected", including sentences that needed no changes.
 
