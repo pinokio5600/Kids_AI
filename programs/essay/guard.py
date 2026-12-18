@@ -106,8 +106,9 @@ def _against_typo(lw: str) -> bool:
 
 _GOOD = {"good", "well", "better", "best", "benefit", "benefits", "beneficial", "helpful", "advantage", "advantages",
          "positive", "useful"}
-_BAD = {"bad", "badly", "worse", "worst", "harm", "harms", "harmful", "disadvantage", "disadvantages", "negative",
-        "useless", "dangerous"}
+# harmed/harming (2026-12-18 배치): "everyone gets harm" -> "gets harmed"가 나쁘다 단어가 사라진 것으로 걸려 되돌려졌다
+_BAD = {"bad", "badly", "worse", "worst", "harm", "harms", "harmed", "harming", "harmful", "disadvantage",
+        "disadvantages", "negative", "useless", "dangerous"}
 
 
 def _pol(w: str) -> str | None:

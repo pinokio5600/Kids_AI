@@ -95,10 +95,6 @@ class Kept(unittest.TestCase):
                    expected="Add a reason why summer is fun.")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ExampleAndRealFilter(unittest.TestCase):
     """예시·실존 인물 필터 좁히기 (2026-12-17, Gemma 개발셋)"""
     ESSAY = ("I think students should have a class president.\n"
@@ -125,3 +121,34 @@ class ExampleAndRealFilter(unittest.TestCase):
 
     def test_real_example_dropped(self):
         self.assertFalse(self.kept("Add a real example of a president who helped a class."))
+
+
+class PraiseFilter(unittest.TestCase):
+    """제안 칸의 칭찬 지우기 (2026-12-18 배치)"""
+    ESSAY = "I like summer. It is warm. For example, I swim in the sea. So I like summer."
+
+    def run_filter(self, s):
+        return filter_suggestions(self.ESSAY, [s], self.ESSAY)[0]
+
+    def test_pure_praise_dropped(self):
+        for s in ["Your reasons were very clear and easy to understand. Well done!",
+                  "You did a wonderful job using examples like the sea to support your ideas!",
+                  "Great job using words like 'For example'!",
+                  "Your arguments are very strong! You explained both sides very well."]:
+            self.assertEqual(self.run_filter(s), [], s)
+
+    def test_praise_removed_advice_kept(self):
+        self.assertEqual(self.run_filter("You did a great job explaining summer! To make it even better, you could "
+                                         "tell why the sea is fun."),
+                         ["You could tell why the sea is fun."])
+
+    def test_advice_with_praise_word_kept(self):
+        for s in ["Your conclusion is clear, but you could say your two reasons again.",
+                  "Add one more sentence about why the sea is wonderful.",
+                  "Use more specific words instead of saying things are 'great'.",
+                  "Pick one side so your opinion is very clear."]:
+            self.assertEqual(self.run_filter(s), [s], s)
+
+
+if __name__ == "__main__":
+    unittest.main()

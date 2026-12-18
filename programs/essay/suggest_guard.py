@@ -223,6 +223,43 @@ def _names_essay_part(s: str, essay: str) -> bool:
     return bool(named) and not any(w in ex_words or len(w) >= 5 and w[:5] in ex_stems for w in named)
 
 
+# 제안 칸의 칭찬 (2026-12-18 배치 2편: "Your reasons were very clear and easy to understand. Well done!").
+# 칭찬 문장만 지우고, 같은 항목의 조언 문장은 남긴다. 한 문장 안에 but/try/could가 이어지면 조언으로 본다.
+# 저장된 Gemma 제안 1만 8천여 종류에서 바뀌는 것 50개 (지움 48, 칭찬만 떼기 2), 모두 칭찬
+_PRAISE_ADJ = (r"(?:great|good|nice|wonderful|excellent|amazing|awesome|fantastic|perfect|clear|strong|interesting|"
+               r"creative|well|clearly|delicious)")
+_PRAISE_START = re.compile(
+    r"^(?:you did (?:a|an|such a) (?:\w+ )?job\b|(?:great|good|nice|excellent|amazing|wonderful|awesome|fantastic) "
+    r"(?:job|work)\b|well done\b|keep (?:it up|up the)\b|you (?:have|had) (?:very |really |such )?(?:strong|great|good|clear)\b)",
+    re.I)
+_PRAISE_ABOUT = re.compile(rf"^(?:your|this is a|you (?:explained|used|wrote|showed|gave|made|organized))\b[^.!?]*\b"
+                           rf"{_PRAISE_ADJ}\b", re.I)
+_PRAISE_TURN = re.compile(r"\b(?:but|however|try|next time|could)\b", re.I)
+_ADVICE = re.compile(r"\b(?:but|could|should|try|next time|to make|even (?:better|stronger)|add|adding|use|using more|"
+                     r"instead|more|remember|check|practice|make sure)\b", re.I)
+_SPLIT_SENT = re.compile(r"(?<=[.!?])\s+")
+_EVEN_BETTER = re.compile(r"^to make (?:it|your \w+) even (?:better|stronger), (\w)", re.I)
+
+
+def _is_praise(sent: str) -> bool:
+    t = sent.strip()
+    if _PRAISE_START.search(t):
+        return not _PRAISE_TURN.search(t)
+    return bool(_PRAISE_ABOUT.search(t)) and not _ADVICE.search(t)
+
+
+def strip_praise(s: str) -> str | None:
+    """제안에서 칭찬 문장만 지운다. 다 칭찬이면 None.
+    남은 "To make it even better, you could ..."는 "You could ..."로 (앞의 칭찬을 지웠으므로)"""
+    sents = [x for x in _SPLIT_SENT.split(s.strip()) if x]
+    keep = [x for x in sents if not _is_praise(x)]
+    if len(keep) == len(sents):
+        return s
+    if not keep:
+        return None
+    return _EVEN_BETTER.sub(lambda m: m.group(1).upper(), " ".join(keep))
+
+
 def filter_suggestions(essay: str, suggestions: list[str],
                        corrected: str | None = None) -> tuple[list[str], list[tuple[str, str]]]:
     """-> (남길 제안, [(지운 제안, 이유)]). corrected를 주면 첨삭에 실제로 있는 실수 종류로도 거른다."""
@@ -231,6 +268,10 @@ def filter_suggestions(essay: str, suggestions: list[str],
     frame = frame_speech(essay)
     kept, dropped = [], []
     for s in suggestions:
+        if (t := strip_praise(s)) is None:
+            dropped.append((s, "칭찬 (제안이 아님)"))
+            continue
+        s = t
         if _SUG_SIDE.search(s):
             dropped.append((s, "모델이 쓴 입장 확인 (입장 판정 호출로만 넣는다)"))
             continue
