@@ -202,15 +202,26 @@ def _safe_one(old: list[str], new: list[str], at_end: bool, prev: str | None) ->
     return False
 
 
-def _upper_ok(ow: list[str], cw: list[str], i: int, j: int) -> bool:
-    """대문자로 올린 것을 살릴지: 문장 첫 말, I, 약어(AI, USA), 흔한 낱말이 아닌 이름(korea, eunchae)만.
-    문장 경계를 되돌린 자리에 대문자만 남는 것을 막는다 ("voting rights My opponent", "Because It touched").
-    2026-12-21 모델 출력에서 되돌린 문장 1,313개 중 98개에 영향: 절반쯤은 이런 것이고, 나머지는 제목·이름의
-    맞는 대문자를 잃는다 ("Steal the Show", "Western")"""
+def _upper_ok(ow: list[str], cw: list[str], i: int, j: int, new_line: bool = False) -> bool:
+    """대문자로 올린 것을 살릴지. 모델이 문장을 새로 나눈 자리(앞에 원문에 없는 문장부호·따옴표·줄바꿈을 넣음)의
+    대문자는 살리지 않는다: 문장 경계는 되돌려져서 대문자만 남는다 ("voting rights My opponent").
+    모델 문장의 한가운데에서 올린 것은 제목·이름이라 살린다 ("Steal the Show", "Western").
+    2026-12-21: 전에는 흔한 낱말이면 모두 막아서 제목·이름의 맞는 대문자를 잃었다"""
     w = cw[j]
-    return i == 0 or ow[i - 1] in _SENT_END or w == "I" or w[:2] in ("I'", "I’") or \
-        len(w) > 1 and w.isupper() or w.lower() not in COMMON_WORDS or \
-        j > 0 and cw[j - 1][:1].isupper() and cw[j - 1].lower() not in COMMON_WORDS  # 이름의 뒷말 (Nobel Prize)
+    if i == 0 or ow[i - 1] in _SENT_END or w == "I" or w[:2] in ("I'", "I’") or \
+            len(w) > 1 and w.isupper() or w.lower() not in COMMON_WORDS:
+        return True
+    prev = cw[j - 1] if j > 0 else ""
+    if new_line or not prev:
+        return False
+    if prev in _QUOTES and ow[i - 1] not in _QUOTES:  # 모델이 새로 넣은 따옴표: 안이 제목일 때만 ("See You Again", 문장이면 아니다)
+        end = next((k for k in range(j, len(cw)) if cw[k] in _QUOTES or cw[k] in _SENT_END), len(cw))
+        rest = [x for x in cw[j + 1:end] if x[:1].isalpha() and x.lower() not in _FUNCTION]
+        return bool(rest) and all(x[:1].isupper() for x in rest)
+    before = cw[j - 1:j] if j > 1 and cw[j - 2] not in _SENT_END else []  # 문장 첫 말은 원래 대문자라 뺀다
+    if w.lower() in _FUNCTION and not any(x[:1].isupper() and x != "I" for x in before + cw[j + 1:j + 2]):
+        return False  # the, we, of 같은 말은 옆 낱말도 대문자인 제목 안에서만 ("Like Us")
+    return prev[-1:].isalnum() or prev == ow[i - 1] or prev in _QUOTES
 
 
 def salvage(original: str, attempt: str) -> str:
@@ -227,6 +238,9 @@ def salvage(original: str, attempt: str) -> str:
         end = toks[j][1] if j < len(toks) else len(text)
         return text[toks[i][1]:end]
 
+    def new_line(i, j):  # 모델이 이 낱말 앞에 원문에 없던 줄바꿈을 넣었는가
+        return i > 0 and j > 0 and "\n" in attempt[c[j - 1][1]:c[j][1]] and "\n" not in original[o[i - 1][1]:o[i][1]]
+
     out = [original[:o[0][1]]]
     for op, i1, i2, j1, j2 in opcodes([w.lower() for w in ow], [w.lower() for w in cw]):
         if op == "equal":
@@ -235,7 +249,7 @@ def salvage(original: str, attempt: str) -> str:
             for x in range(i2 - i1):
                 i, j = i1 + x, j1 + x
                 keep_new = ow[i] != cw[j] and not _risky(ow[i]) and (
-                    cw[j][:1].isupper() and _upper_ok(ow, cw, i, j) or
+                    cw[j][:1].isupper() and _upper_ok(ow, cw, i, j, new_line(i, j)) or
                     not cw[j][:1].isupper() and i > 0 and ow[i - 1] not in _SENT_END and
                     not (j + 1 < len(cw) and cw[j + 1] in _SENT_END and (i + 1 >= len(ow) or ow[i + 1] not in _SENT_END)))
                 piece = span(o, original, i, i + 1)

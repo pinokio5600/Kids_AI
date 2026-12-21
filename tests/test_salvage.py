@@ -92,6 +92,22 @@ class Salvage(unittest.TestCase):
                          "I like features of my country.")
 
     # ---- 대소문자 ----
+    def test_title_and_name_capitals_kept(self):
+        # 모델 문장 한가운데의 대문자는 제목·이름이다 (2026-12-21)
+        for o, c in [("The song is steal the night by Tom.", "The song is Steal the Night by Tom."),
+                     ("It was written by western writers.", "It was written by Western writers."),
+                     ("The opera house is big.", "The Opera House is big."),
+                     ("My favorite song is see you again.", 'My favorite song is "See You Again."')]:
+            self.assertEqual(salvage(o, c).replace('"', ""), c.replace('"', ""), o)
+
+    def test_capital_at_new_sentence_boundary_not_kept(self):
+        # 모델이 문장을 나눈 자리의 대문자는 경계가 되돌려지면 살리지 않는다
+        for o, c in [("They got voting rights my opponent said no.", "They got voting rights. My opponent said no."),
+                     ("I am tired for example I slept.", "I am tired\nFor example I slept."),
+                     ("Today we talk about what can you do.", 'Today we talk about "What can you do."')]:
+            for w in ("My", "For", "What"):
+                self.assertNotIn(f" {w} ", salvage(o, c))
+
     def test_mid_sentence_common_word_not_uppercased(self):
         self.same("I disagree with the motion.", "I disagree with The motion.")
         self.same("And when you go home, you sleep.", "And When you go home, you sleep.")
