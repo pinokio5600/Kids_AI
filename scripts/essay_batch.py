@@ -54,7 +54,8 @@ async def run(limit: int, ids: list[int], dry_run: bool) -> int:
         t = time.time()
         try:
             # 주제: 같은 숙제·교재 단원 글들에서 찾는다 (programs/essay/topic.py). 못 찾으면 모델이 글에서 추측
-            topic = row.topic or find_topic(conn, row.item_id, row.unit_id, row.wdate, row.hw_title, row.book)
+            topic = row.topic or find_topic(conn, row.item_id, row.unit_id, row.wdate, row.hw_title, row.book,
+                                            row.lec_kind)
             res = await grade_essay(row.essay, topic, row.level_name, book=row.book)
         except Exception as e:  # 한 편 실패가 배치 전체를 멈추지 않게
             fail += 1

@@ -28,6 +28,13 @@ class PendingEssay:
     unit_id: int | None = None       # 교재 단원 (BookUnitIdx, 여러 반이 같이 씀)
     wdate: str | None = None         # 숙제 날짜 YYYYMMDD
     hw_title: str | None = None      # 선생님 숙제 안내문 (HTML, 주제가 적혀 있기도 하다)
+    lec_kind: int | None = None      # 수업 종류 코드 (LEC_NEWS, LEC_DEBATE, 그 밖은 RC 등)
+
+
+# 수업 종류 (HC_HomeWork_Detail.LecKind, 이름은 C_CommonCode_Detail의 CommOnCodeDetailIdx -> Title). 초등·중등 코드가 따로다.
+# 교재 이름보다 확실하다: 디베이트 숙제 넷 중 하나는 교재가 연결되어 있지 않다 (2026-09~12 글 4,580편 중 1,155편)
+LEC_NEWS = {162, 238}
+LEC_DEBATE = {661, 664}
 
 
 # 첨삭 대상: 학원에서 쓰던 "첨삭할 학생 뽑기" 쿼리를 배치용으로 다듬음
@@ -57,7 +64,7 @@ WHERE d.HomeWorkKind IN ('2', '3')  -- 2 = 에세이, 3 = 뉴스
 # 반마다 숙제는 따로지만 같은 교재 단원이면 같은 주제다 (11/28 배치 220편: 숙제 61개 -> 단원 10개, 217편 연결).
 # 단원의 본문·질문 칸은 비어 있어서 교재 이름·단원명만 쓴다. P_Book은 같은 교재가 여러 줄이라 TOP 1.
 _COLUMNS = ("a.HomeWorkStudentIdx, a.Writing, NULL AS topic, L.LevelName, bk.BookName, u.UnitNm, "
-            "a.HomeWorkItemIdx, d.BookUnitIdx, a.Wdate, d.Title")
+            "a.HomeWorkItemIdx, d.BookUnitIdx, a.Wdate, d.Title, d.LecKind")
 
 # ? 자리: 최대 건수. 오래된 글부터.
 SQL_PENDING = f"SELECT TOP (?) {_COLUMNS} {_PENDING_FROM} ORDER BY a.HomeWorkStudentIdx"
@@ -116,7 +123,7 @@ def connect():
 
 def _rows(cur) -> list[PendingEssay]:
     return [PendingEssay(id=r[0], essay=r[1], topic=r[2], level_name=r[3], book=r[4], unit=r[5],
-                         item_id=r[6], unit_id=r[7] or None, wdate=r[8], hw_title=r[9]) for r in cur.fetchall()]
+                         item_id=r[6], unit_id=r[7] or None, wdate=r[8], hw_title=r[9], lec_kind=r[10]) for r in cur.fetchall()]
 
 
 def fetch_pending(conn, limit: int) -> list[PendingEssay]:
@@ -137,7 +144,7 @@ def fetch_by_ids(conn, ids: list[int]) -> list[PendingEssay]:
 # 결과 확인용 (읽기만): 배치가 처리한 글의 원본·첨삭본·등급, 그 뒤 선생님이 고쳤는지(CorrectMpIdx)
 SQL_RESULT = """
 SELECT a.HomeWorkStudentIdx, L.LevelName, a.Writing, a.ReWriting, a.Eval, a.CorrectMpIdx, a.GptCorrectDt,
-       bk.BookName, u.UnitNm, a.HomeWorkItemIdx, d.BookUnitIdx, a.Wdate, d.Title
+       bk.BookName, u.UnitNm, a.HomeWorkItemIdx, d.BookUnitIdx, a.Wdate, d.Title, d.LecKind
 FROM HC_HomeWork_Student a
 JOIN P_Class b ON b.ClassIdx = a.ClassIdx
 LEFT JOIN C_LevelName L ON L.LevelNameIdx = b.LevelNameIdx
@@ -158,7 +165,7 @@ def fetch_results(conn, ids: list[int]) -> list[dict]:
             out.append({"id": r[0], "level": r[1], "writing": r[2], "rewriting": r[3], "eval": r[4],
                         "edited_by_teacher": r[5] not in (None, SYSTEM_MPIDX), "corrected_on": r[6],
                         "book": r[7], "unit": r[8], "item_id": r[9], "unit_id": r[10] or None, "wdate": r[11],
-                        "hw_title": r[12]})
+                        "hw_title": r[12], "lec_kind": r[13]})
     return out
 
 
@@ -224,6 +231,17 @@ WHERE a.HomeWorkItemIdx IN (SELECT d.HomeWorkItemIdx FROM HC_HomeWork_Detail d W
 ORDER BY a.Wdate DESC, a.HomeWorkStudentIdx
 """
 
+# 같은 교재의 모든 단원, 날짜 범위 안의 글 (디베이트, 2026-12-21): 같은 숙제·단원 글이 한두 편뿐일 때 쓴다
+SQL_BOOK_WRITINGS = """
+SELECT TOP 100 a.Writing FROM HC_HomeWork_Student a
+WHERE a.HomeWorkItemIdx IN (
+        SELECT d.HomeWorkItemIdx FROM HC_HomeWork_Detail d
+        JOIN P_Book_Unit u ON u.BookUnitIdx = d.BookUnitIdx
+        WHERE u.BookJaeGoListIdx = (SELECT BookJaeGoListIdx FROM P_Book_Unit WHERE BookUnitIdx = ?))
+  AND a.Wdate BETWEEN ? AND ? AND a.Writing <> ''
+ORDER BY a.Wdate DESC, a.HomeWorkStudentIdx
+"""
+
 
 def fetch_item_writings(conn, item_id: int) -> list[str]:
     cur = conn.cursor()
@@ -234,4 +252,10 @@ def fetch_item_writings(conn, item_id: int) -> list[str]:
 def fetch_unit_writings(conn, unit_id: int, date_from: str, date_to: str) -> list[str]:
     cur = conn.cursor()
     cur.execute(SQL_UNIT_WRITINGS, unit_id, date_from, date_to)
+    return [r[0] for r in cur.fetchall()]
+
+
+def fetch_book_writings(conn, unit_id: int, date_from: str, date_to: str) -> list[str]:
+    cur = conn.cursor()
+    cur.execute(SQL_BOOK_WRITINGS, unit_id, date_from, date_to)
     return [r[0] for r in cur.fetchall()]
