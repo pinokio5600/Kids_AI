@@ -3,10 +3,22 @@
 첨삭 방식 (A): 틀린 것만 고친다. 맞게 쓴 부분은 아이가 쓴 단어·표현을 그대로 둔다.
 Grammar 점수·총점·등급 계산과 HTML 생성은 서버가 한다 (모델은 JSON만 반환).
 """
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 from core.grammar.rules import FIX_RULES  # 재첨삭 프롬프트용
 from programs.essay.rubric import grader_persona, rubric_text
+
+
+# 답이 중간에 끊기지 않게 (2026-12-21): 모델이 글 안의 여는 따옴표를 \" 대신 " 로 쓰면 JSON 문자열이 거기서 끝난다
+# ('The motion "A Nobel ...' -> 'The motion '에서 끝남. 12/21 배치 256편: 첨삭 1편, 제안 2편).
+# 여는 따옴표는 공백 뒤에 오므로, 문자열이 공백으로 끝나지 못하게 하면 모델이 \" 나 ' 로 이어 쓴다.
+# JSON으로 적힌 글자 기준의 규칙이라 pydantic 검사(pattern=)가 아니라 Ollama에 보내는 형식에만 넣는다.
+_JSON_CHAR = r'([^"\\\x00-\x1F]|\\["\\/bfnrt])*'
+_NO_CUT = {"pattern": rf'^{_JSON_CHAR}([^"\\\x00-\x1F ,:(]|\\")$'}
+# 재첨삭은 문장 조각을 보내기도 해서 쉼표로 끝날 수 있다 -> 공백으로만 못 끝나게
+_NO_CUT_PIECE = {"pattern": rf'^{_JSON_CHAR}([^"\\\x00-\x1F ]|\\")$'}
 
 
 class ModelScores(BaseModel):
@@ -16,9 +28,10 @@ class ModelScores(BaseModel):
 
 
 class ModelOutput(BaseModel):
-    corrected: str = Field(description="The full essay with only the errors fixed.")
+    corrected: str = Field(description="The full essay with only the errors fixed.", json_schema_extra=_NO_CUT)
     scores: ModelScores
-    suggestions: list[str] = Field(description="2-4 concrete suggestions for improvement, one sentence each.")
+    suggestions: list[Annotated[str, Field(json_schema_extra=_NO_CUT)]] = Field(
+        description="2-4 concrete suggestions for improvement, one sentence each.")
 
 
 # 에세이 첨삭 규칙 (2026-12-16 다시 정리). /grammar의 공통 규칙(core/grammar/rules.py)을 가져다 쓰지 않고
@@ -151,7 +164,8 @@ SUGGESTION_ONLY_RULES = """How to write "suggestions" (Suggestions for Improveme
 
 
 class SuggestionOutput(BaseModel):
-    suggestions: list[str] = Field(description="2-4 concrete suggestions for improvement, one sentence each.")
+    suggestions: list[Annotated[str, Field(json_schema_extra=_NO_CUT)]] = Field(
+        description="2-4 concrete suggestions for improvement, one sentence each.")
 
 
 # 학년별 제안 (2026-11-27): 2학년과 6학년이 같은 길이(평균 14.5단어)·같은 종류의 제안을 받고 있었다.
@@ -240,7 +254,8 @@ RETRY_RULES = f"""You fix English sentences written by a young student learning 
 
 
 class RetryOutput(BaseModel):
-    sentences: list[str] = Field(description="The fixed sentences, one for each input sentence, same order.")
+    sentences: list[Annotated[str, Field(json_schema_extra=_NO_CUT_PIECE)]] = Field(
+        description="The fixed sentences, one for each input sentence, same order.")
 
 
 def build_retry_messages(sentences: list[str]) -> list[dict]:
