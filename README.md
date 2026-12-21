@@ -122,6 +122,11 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   주제 문장을 잘못 옮겨 쓴 글 1편을 틀려서 `ESSAY_TOPIC=1`과 함께 켠다. 모든 글을 생각 모드로 보면 많은 날 4시간이라 안 한다.
   12-01 추가: "I think X does more harm than good" ... "X has more advantages than disadvantages"처럼 harm/good으로 밝힌
   입장도 1단계에서 비교한다. 지난주 1374편에서 4편 더 걸렸고(합계 10편) 4편 모두 맞게 판정 (알림 2, 같은 쪽 2)
+  2026-12-21: 이유는 한쪽인데 agree/disagree나 결론을 거꾸로 쓴 글도 알려 준다 (사용자 결정). 예전 질문은 "입장이 정말
+  다른가"만 물어서 모델이 낱말 실수를 알아채고도 안내하지 않았다. 첨삭본을 보고, 1단계는 "찬성인데 결론은 주제를 뒤집음"과
+  therefore 없는 마지막 문장도 건다. 모델에는 아이가 옮겨 쓴 주제를 주고 없을 때만 숙제 주제를 준다 (둘이 반대면 답을 못
+  냈다). 답은 4096토큰에서 끊는다. 12/1~12/21 배치 931편: 걸린 글 35 (많은 날 7편, 편당 보통 20초), 안내 17 -> 33편,
+  33편 모두 읽어 보니 글 안에 서로 반대되는 문장이 있었음
 - 첨삭 화면 (`render.py`, 2026-12-01): 줄 끝에 넣은 마침표가 다음 줄 맨 앞에 혼자 찍히던 문제를 고쳤다
 - `guard.py` 뜻 바뀜 규칙 추가 (2026-12-02 배치 검토): "than good/harm" 비교가 사라진 문장("does more than good" ->
   "does more good"), except/excluding 개수가 바뀐 문장("except participants" -> "to participants"), 평가하는 말

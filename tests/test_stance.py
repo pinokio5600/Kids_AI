@@ -5,7 +5,7 @@
 """
 import unittest
 
-from programs.essay.stance import restated_motion, stated_side
+from programs.essay.stance import lexical_conflict, restated_motion, stated_side, written_motion
 
 TOPIC = 'Motion: "students should not have homework"'
 
@@ -50,6 +50,36 @@ class Flagged(unittest.TestCase):
                      "It is fun. therefore,AI pets are\n an better then real pets.")
         self.assertEqual(restated_motion(text)[1], "therefore,AI pets are an better then real pets.")
 
+    def test_agree_then_opposite_claim(self):
+        # 찬성한다면서 결론에 비교를 뒤집어 쓴 글 (2026-12-21 배치)
+        text = essay('I agree with the motion,\n"Robots are better than pets."',
+                     "Therefore, pets are better than robots.")
+        self.assertEqual(restated_motion(text)[1], "Therefore, pets are better than robots.")
+        text = essay("I agree with the motion that students should not have homework.",
+                     "Therefore, students should have homework.")
+        self.assertIsNotNone(restated_motion(text, TOPIC))
+
+    def test_last_sentence_is_conclusion(self):
+        # therefore가 없어도 글의 마지막 문장이면 결론으로 본다. 끝인사는 건너뛴다
+        first = "I disagree with the motion, kids should have a bedtime."
+        self.assertIsNotNone(restated_motion(essay(first, "There kids should have a bedtime.")))
+        self.assertIsNotNone(restated_motion(essay(first, "Kids should have a bedtime.\nThank you for listening.")))
+
+    def test_child_motion_differs_from_topic(self):
+        # 아이가 주제를 다른 말로 바꿔 썼으면 숙제 주제와 비교한다
+        text = essay("I disagree with the motion that teachers give us too much work.",
+                     "Therefore, students should not have homework.")
+        self.assertEqual(restated_motion(text, TOPIC)[2], "students should not have homework")
+
+
+class WrittenMotion(unittest.TestCase):
+    def test_child_motion(self):
+        first = "I disagree with the motion that real pets are better than AI pets."
+        self.assertEqual(written_motion(essay(first, "Bye."), first), "real pets are better than AI pets.")
+
+    def test_none_when_not_written(self):
+        self.assertIsNone(written_motion(essay("I agree with the motion.", "Bye."), "I agree with the motion."))
+
 
 class Side(unittest.TestCase):
     def test_misspelled_disagree(self):
@@ -86,7 +116,26 @@ class NotFlagged(unittest.TestCase):
         self.assertIsNone(restated_motion(text))
 
     def test_there_is_not_conclusion(self):
-        text = essay("I disagree with the motion, kids should have a bedtime.", "There kids should have a bedtime.")
+        # 글 중간의 "There ~"는 결론이 아니다 (마지막 문장이면 결론으로 본다)
+        text = essay("I disagree with the motion, kids should have a bedtime.\nThere kids should have a bedtime.",
+                     "Therefore, kids can choose when to sleep.")
+        self.assertIsNone(restated_motion(text))
+
+    def test_agree_then_other_comparison(self):
+        text = essay('I agree with the motion,\n"Robots are better than pets."',
+                     "Therefore, robots are better than pets.")
+        self.assertIsNone(restated_motion(text))
+
+    def test_last_sentence_is_thanks(self):
+        text = essay("I agree with the motion that kids should have a bedtime.",
+                     "Therefore, kids should have a bedtime.\nThank you for listening.")
+        self.assertIsNone(restated_motion(text))
+
+    def test_disagree_with_other_people(self):
+        # 남의 의견에 반대한 것은 아이 입장이 아니다 (2026-12-21 배치)
+        text = essay('I agree with the motion "Zoos do more harm than good." Some people say they do more good, '
+                     "but I disagree for two reasons.", "I believe that zoos do more harm than good.")
+        self.assertIsNone(lexical_conflict(text))
         self.assertIsNone(restated_motion(text))
 
     def test_no_motion(self):

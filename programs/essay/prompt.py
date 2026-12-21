@@ -3,7 +3,7 @@
 첨삭 방식 (A): 틀린 것만 고친다. 맞게 쓴 부분은 아이가 쓴 단어·표현을 그대로 둔다.
 Grammar 점수·총점·등급 계산과 HTML 생성은 서버가 한다 (모델은 JSON만 반환).
 """
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -268,21 +268,27 @@ def build_retry_messages(sentences: list[str]) -> list[dict]:
 # 서론과 결론의 입장이 엇갈리면 고치지 않고 개선 제안으로 알려 준다 (사용자 결정).
 # 첨삭에서 고치게 하면 모델이 어느 쪽에 맞출지 잘못 골라 아이의 맞는 결론을 뒤집었다.
 # 모든 글을 생각 모드로 판정하면 편당 40초(많은 날 4시간)라서, 글자 규칙에 걸린 글만 이 프롬프트로 다시 본다.
-SIDE_RULES = """You check one student essay. The student states an opinion near the beginning and again at the end.
-A simple word check found that these two sentences use different side words (agree / disagree, or "more harm than good" / "more good than harm").
-Decide whether they really take DIFFERENT sides, by reading what each sentence agrees or disagrees WITH.
-  "same"      - both sentences support the same position. Different words can still mean the same side:
-                "I agree that AI will help people" and "I disagree that AI will attack people" are the same side.
-                Also "same" if one of them is about someone else's opinion ("they disagree", "I respect the agree team").
-  "different" - the student clearly takes one side at the beginning and the opposite side at the end
-                (e.g., "I agree with the motion that X" ... "In conclusion, I disagree with the motion that X";
-                "I think X does more harm than good" ... "In conclusion, X has more advantages than disadvantages").
-  "unclear"   - you cannot tell.
-Answer "different" only when you are sure. Use the rest of the essay only to understand what each sentence refers to."""
+# 2026-12-21 사용자 결정: agree/disagree를 거꾸로 쓴 글도 알려 준다. 예전 질문은 "입장이 정말 다른가"만 물어서, 모델이
+# "disagree는 잘못 쓴 말이고 속뜻은 같다"고 알아채고도 same으로 답해 안내가 안 나갔다 (12/19~12/21 배치 #45, #78, #134).
+SIDE_RULES = """You check one student debate essay. The student says "agree" or "disagree" about a motion (or says that
+something does more harm or more good), gives reasons, and ends with a conclusion.
+A simple word check found that the two sentences below may not fit together.
+Step 1. Read the reasons. Which position do they support?
+Step 2. Check the opening sentence, the conclusion, and the final claim ("Therefore, ..."). Does each one say that same position?
+Verdict:
+  "same"       - everything fits. Different words can still mean the same side: "I agree that AI will help people" and
+                 "I disagree that AI will attack people". Also "same" if one sentence is about someone else's opinion
+                 ("they disagree", "Some people say ...").
+  "wrong_word" - the reasons support one position, but the opening sentence, the conclusion, or the final claim says the
+                 opposite, because the student mixed up "agree" and "disagree" or copied the wrong claim
+                 (e.g., "I disagree with the motion that dogs are better than cats because dogs are friendly").
+  "different"  - the reasons themselves change sides: they support one position first and the opposite position later.
+  "unclear"    - you cannot tell.
+Decide once and answer. Do not go over the same question again."""
 
 
 class SideOutput(BaseModel):
-    verdict: str = Field(description='"same", "different", or "unclear"')
+    verdict: Literal["same", "wrong_word", "different", "unclear"]
     reason: str = Field(description="one short sentence")
 
 

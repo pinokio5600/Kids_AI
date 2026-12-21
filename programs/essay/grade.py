@@ -16,7 +16,7 @@ from programs.essay.punct import fix_punct
 from programs.essay.render import render
 from programs.essay.salvage import retry_problem, salvage_reverted
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
-from programs.essay.stance import lexical_conflict, restated_motion
+from programs.essay.stance import lexical_conflict, restated_motion, written_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
                                   fix_heading, fix_sound_slot, fix_terms, keep_un_negation)
@@ -103,38 +103,45 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
 
 
 _MOTION_IN_TOPIC = re.compile(r'Motion: "(.+?)"')
-SIDE_MESSAGE = ("Check your side: your first opinion sentence and your conclusion do not say the same thing "
-                "about the motion.")
+SIDE_MESSAGES = {
+    "different": "Check your side: your first opinion sentence and your conclusion do not say the same thing about the motion.",
+    # agree/disagree나 결론 문장을 거꾸로 쓴 글 (2026-12-21 사용자 결정)
+    # 주제를 반대로 옮겨 쓴 글도 있어서 "주제를 다시 읽어 보라"고 한다
+    "wrong_word": "Check your side: read the motion again. One of your sentences says the opposite of your reasons.",
+}
+SIDE_MAX_TOKENS = 4096  # 보통 1,500~1,800. 같은 생각을 되풀이하면 끊는다 (12/17~12/19 배치에서 하루 한 편씩 180초)
 
 
 async def side_mismatch(essay: str, topic: str | None, model: str) -> str | None:
     """서론과 결론의 입장이 엇갈리면 개선 제안 한 문장 (2026-11-30 사용자 결정: 고치지 않고 알려 준다).
     1단계 글자 규칙(stance.py)에 걸린 글만 2단계로 생각 모드가 뜻을 읽고 판정한다 (2026-12-01 사용자 결정).
-    지난 일주일 1374편 중 6편이 걸렸다 (하루 0~2편, 편당 40초 안팎)"""
+    지난 일주일 1374편 중 6편이 걸렸다 (하루 0~2편, 편당 40초 안팎).
+    2026-12-21: essay는 첨삭본. 이유는 한쪽인데 agree/disagree나 결론을 거꾸로 쓴 글(wrong_word)도 알려 준다"""
     if os.getenv("ESSAY_SIDE_CHECK") != "1":
         return None
     hit = lexical_conflict(essay)
-    m = _MOTION_IN_TOPIC.search(topic or "")
-    motion = m.group(1) if m else None
     if not hit:
         # 반대한다면서 결론에 모의 주제를 그대로 쓴 글 (2026-12-09 추가: 2주 1064편 중 4편)
         hit = restated_motion(essay, topic)
         if not hit:
             return None
-        motion = hit[2]
+    # 아이가 글에 옮겨 쓴 주제로 판정한다. 숙제 주제와 반대로 옮겨 쓴 글에 숙제 주제를 같이 주면 모델이 두 주제 사이에서
+    # 생각을 되풀이하다 답을 못 내거나 글마다 다르게 판정했다 (2026-12-21, 12월 배치 36편 중 8편이 답 없음)
+    m = _MOTION_IN_TOPIC.search(topic or "")
+    motion = written_motion(essay, hit[0]) or (m.group(1) if m else None)
     payload = {
         "model": model,
         "messages": build_side_messages(essay, hit[0], hit[1], motion),
         "stream": False,
         "think": True,
         "format": SideOutput.model_json_schema(),
-        "options": {"num_ctx": NUM_CTX, "temperature": 0, "seed": 0},
+        "options": {"num_ctx": NUM_CTX, "num_predict": SIDE_MAX_TOKENS, "temperature": 0, "seed": 0},
     }
     try:
         out = SideOutput.model_validate_json(await ollama_chat(payload, timeout=300))
     except (HTTPException, ValidationError):
         return None
-    return SIDE_MESSAGE if out.verdict.strip().lower() == "different" else None
+    return SIDE_MESSAGES.get(out.verdict)
 
 
 async def grade_essay(essay: str, topic: str | None = None, level_name: str | None = None,
@@ -220,7 +227,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
         pass
     suggestions, _ = filter_suggestions(text, raw, corrected)
     # 입장이 서로 안 맞으면 첫 제안으로 알려 준다 (학년별 개수 제한에 잘리지 않게 맨 앞)
-    side = await side_mismatch(text, topic, model)
+    # 아이가 화면에서 보는 첨삭본으로 본다: 철자가 고쳐져 있고, 이미 고쳐진 낱말을 또 지적하지 않는다
+    side = await side_mismatch(corrected, topic, model)
     if side:
         suggestions = [side] + suggestions
     suggestions = suggestions[:MAX_SUGGESTIONS[suggestion_band(us_grade)]]  # 학년별 개수 (낮은 레벨은 2개까지)
