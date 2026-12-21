@@ -7,7 +7,7 @@
 import unittest
 
 from programs.essay.terms import (fix_heading, fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
-                                  fix_sound_slot)
+                                  fix_sound_slot, keep_un_negation)
 
 
 class ReasonSlot(unittest.TestCase):
@@ -160,3 +160,29 @@ class Heading(unittest.TestCase):
         ]
         for o, c in cases:
             self.assertEqual(fix_heading(o, c), c)
+
+
+class KeepUnNegation(unittest.TestCase):
+    def test_flipped(self):
+        cases = [
+            ("This is unimportant because he lies.", "This is important because he lies.", "This is unimportant because he lies."),
+            ("their research is unvaluable.", "their research is invaluable.", "their research is not valuable."),
+            ("they are unvaluable and poor", "They are invaluable and poor.", "They are not valuable and poor."),
+            ("It is a unfair rule.", "It is a fair rule.", "It is a unfair rule."),
+        ]
+        for o, c, want in cases:
+            self.assertEqual(keep_un_negation(o, c), want)
+
+    def test_kept(self):
+        cases = [
+            ("It is uncorrect.", "It is incorrect."),
+            ("black people are more unvaluable than", "black people are less valuable than"),
+            ("It is unvaluable.", "It is not valuable."),
+            ("It wouldn't be unfair if", "It wouldn't be fair if"),     # 아이 말이 앞뒤가 안 맞아 모델이 바로잡은 것 (평가셋 6876876)
+            ("You must go unless he eat.", "You must go less he eats."),  # 부정이 아닌 un-
+            ("He is under the tree until night.", "He is in the tree till night."),
+            ("It brings bad unluck.", "It brings bad luck."),            # be동사 뒤가 아닌 없는 낱말
+            ("It is invaluable.", "It is invaluable."),                 # 아이가 쓴 invaluable은 그대로
+        ]
+        for o, c in cases:
+            self.assertEqual(keep_un_negation(o, c), c)

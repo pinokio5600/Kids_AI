@@ -126,6 +126,8 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   의견 문장("I think that X." -> "X is important")은 아이 입장과 반대가 된 글이 있어서 계속 막는다.
   저장된 평가 결과 1511편에서 새로 걸린 문장 8개 (디베이트 틀 허용 전 16개). 다른 말을 대문자 고유명사로 바꾼 것("centered development" -> "Center for Development")을 막는 규칙도
   넣어 봤지만 걸린 21개 중 절반이 제목을 맞게 고친 교정이라 뺐다. 디베이트 요약의 끊긴 문장("Our first argument is that X.")도 이제 "is important"를 붙이지 않는다
+- `terms.py` `keep_un_negation` (2026-12-21): un- 뒤가 실제 낱말이면 부정으로 보고, 첨삭에서 un-만 떨어져 뜻이 뒤집히면 고친다
+  ("unimportant" -> "important"는 아이가 쓴 unimportant로, "is unvaluable" -> "invaluable"은 "not valuable"로). 모델 호출 없음.
 - `punct.py` (2026-12-02): 안전장치·재첨삭·교재 용어 뒤 마지막에 문장부호·대소문자를 규칙으로 고친다 (모델 호출 없음).
   짝이 어긋난 따옴표를 원문 따옴표로, 겹친 따옴표(`""`), 쉼표 뒤 대문자 접속어(", But" -> ", but"), 마침표 뒤 소문자
   (". we" -> ". We", 약어·번호 목록 제외), 혼자 쓴 i(뒤에 동사가 올 때만), 줄 끝에 넣은 관사("people. The\nX-ray"),

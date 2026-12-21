@@ -11,7 +11,8 @@ Novel/Noble Prize가 140번 나왔다. 그 교재 글에서는 "novel"을 '새�
 import re
 from difflib import SequenceMatcher
 
-from programs.essay.guard import COMMON_WORDS, _close
+from programs.essay.align import opcodes
+from programs.essay.guard import COMMON_WORDS, _close, _is_neg
 
 # 노벨 (2026-11-30 사용자 결정: Prize가 없는 것도 고치고, Nobel 뒤의 price도 Prize로)
 # 혼자 쓴 단어도 고치는 철자 (영어에 없는 말이라 노벨밖에 없다)
@@ -347,3 +348,56 @@ def fix_heading(original: str, corrected: str) -> str:
         have.add(_letters(h))
         changed = True
     return "\n".join(clines) if changed else corrected
+
+
+# un- 부정어 지키기 (2026-12-21 사용자 결정): un- 뒤가 실제 낱말이면 부정으로 보고, 첨삭에서 un-만 떨어져 뜻이
+# 뒤집히면 고친다. 안전장치는 not·never 같은 낱말만 부정어로 세서 이런 것을 놓친다.
+#   개발셋 6770769 "This is unimportant because" -> "This is important because"
+#   12/19·12/21 배치 "their research is unvaluable" -> "invaluable" (invaluable은 in-이 붙어도 '매우 귀중한'이라는 뜻)
+# 부정이 남은 교정(incorrect, not valuable, less valuable)은 그대로 둔다.
+# un-을 떼도 우연히 낱말이 되지만 부정이 아닌 것은 뺀다 (under, until은 나머지가 낱말이 아니라 원래 안 걸린다).
+_UN_NOT_NEG = {"unless", "unit", "units", "unrest", "uncover", "uncovers", "uncovered", "undo", "undue", "untill"}
+_NOT_NEG = {"invaluable": "valuable"}  # 부정처럼 보이지만 부정이 아닌 말
+_NEG_NEAR = {"less", "least", "lack", "lacks", "hardly", "barely", "non", "un"}
+_BE = {"is", "are", "am", "was", "were", "be", "been", "being"}
+_EN_WORD = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
+
+
+def _un_base(w: str) -> str | None:
+    """un- 부정어면 un-을 뗀 말 ("unvaluable" -> "valuable"), 아니면 None"""
+    lw = w.lower()
+    return lw[2:] if lw.startswith("un") and len(lw) >= 6 and lw not in _UN_NOT_NEG and lw[2:] in COMMON_WORDS else None
+
+
+def keep_un_negation(original: str, corrected: str) -> str:
+    """un-만 떨어진 낱말을 되돌린다. 있는 낱말이면 아이가 쓴 그대로 ("unimportant"),
+    없는 낱말이면 be동사 뒤에서만 "not valuable"로 (다른 자리에 되돌리면 "bad unluck"처럼 없는 말이 남는다).
+    첨삭본의 바로 앞 세 낱말 안에 부정어가 있으면 부정이 남은 것으로 본다"""
+    if not re.search(r"\bun", original, re.I):
+        return corrected
+    om, cm = list(_EN_WORD.finditer(original)), list(_EN_WORD.finditer(corrected))
+    ow, cw = [m[0].lower() for m in om], [m[0].lower() for m in cm]
+    edits = []
+    for tag, i1, i2, j1, j2 in opcodes(ow, cw):
+        if tag != "replace":
+            continue
+        used = set()
+        for i in range(i1, i2):
+            base = _un_base(ow[i])
+            if not base or ow[i] in cw[j1:j2]:
+                continue
+            for j in range(j1, j2):
+                near = cw[max(0, j - 3):j]
+                if j in used or _NOT_NEG.get(cw[j], cw[j]) != base or any(_is_neg(x) or x in _NEG_NEAR for x in near):
+                    continue
+                word = ow[i]
+                if word not in COMMON_WORDS:
+                    if not (j and cw[j - 1] in _BE):
+                        continue
+                    word = f"not {base}"
+                used.add(j)
+                edits.append((cm[j].start(), cm[j].end(), word[0].upper() + word[1:] if cm[j][0][0].isupper() else word))
+                break
+    for a, b, word in sorted(edits, reverse=True):
+        corrected = corrected[:a] + word + corrected[b:]
+    return corrected

@@ -19,7 +19,7 @@ from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar
 from programs.essay.stance import lexical_conflict, restated_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
-                                  fix_heading, fix_sound_slot, fix_terms)
+                                  fix_heading, fix_sound_slot, fix_terms, keep_un_negation)
 
 
 class EssayScores(BaseModel):
@@ -176,6 +176,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected, reverted, retried = await retry_reverted(text, corrected, reverted, model)
     # 원문으로 남은 문장에서 안전한 작은 교정(철자·꼴·띄어쓰기·대소문자·관사·쉼표)만 살린다 (programs/essay/salvage.py)
     corrected, salvaged = salvage_reverted(corrected, first_reverted, reverted, retried)
+    # un- 부정어에서 un-만 떨어져 뜻이 뒤집힌 것 되돌리기 ("unimportant" -> "important", "unvaluable" -> "invaluable")
+    corrected = keep_un_negation(text, corrected)
     # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
     corrected = fix_terms(corrected, book)
     # 양식 문장 reason 자리 ("The most important seaxon/season is that" -> reason, programs/essay/terms.py)
