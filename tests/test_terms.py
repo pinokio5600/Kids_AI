@@ -1,33 +1,13 @@
-"""양식 문장 reason 자리 교정(fix_reason_slot)과 비어 있는 이름 칸(fix_name_slot), 붙여 쓴 반 이름(fix_class_spacing),
-지어낸 반 번호(fix_class_number), 소리말 자리(fix_sound_slot) 회귀 테스트 (programs/essay/terms.py).
+"""비어 있는 이름 칸(fix_name_slot), 붙여 쓴 반 이름(fix_class_spacing),
+지어낸 반 번호(fix_class_number) 회귀 테스트 (programs/essay/terms.py).
 
 실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
 예문은 실제 학생 글이 아니라 양식 모양을 재현하도록 만든 문장이다.
 """
 import unittest
 
-from programs.essay.terms import (fix_heading, fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
-                                  fix_sound_slot, keep_un_negation)
-
-
-class ReasonSlot(unittest.TestCase):
-    def test_fixed(self):
-        # 2026-12-11 배치: 모델이 "seaxon"을 "season"으로 고치고 아이가 쓴 "season"도 그대로 뒀다
-        self.assertEqual(fix_reason_slot("The most important season is that we need to take care of them."),
-                         "The most important reason is that we need to take care of them.")
-        self.assertEqual(fix_reason_slot("The next important seaxon is because pets are fun."),
-                         "The next important reason is because pets are fun.")
-        self.assertEqual(fix_reason_slot("The next important reson is that x. The most important resons are that y."),
-                         "The next important reason is that x. The most important reasons are that y.")
-
-    def test_kept(self):
-        for s in ("The most important reason is that x.",
-                  "The next important thing is that x.",
-                  "The most important lesson is that x.",
-                  "The most important region is that x.",  # 있는 단어는 아이가 고른 말일 수 있다
-                  "The most important season is summer.",  # 양식 문장(is that / is because)이 아니다
-                  "I like the season because it is warm."):
-            self.assertEqual(fix_reason_slot(s), s)
+from programs.essay.terms import (fix_heading, fix_class_number, fix_class_spacing, fix_name_slot,
+                                  keep_un_negation)
 
 
 class NameSlot(unittest.TestCase):
@@ -111,25 +91,6 @@ class ClassNumber(unittest.TestCase):
         o = "Hello, my name is Tom and l`m Navy1T."
         self.assertEqual(fix_class_spacing(o, fix_class_number(o, "Hello, my name is Tom and I'm Navy 1M.")),
                          "Hello, my name is Tom and I'm Navy1T.")
-
-
-class SoundSlot(unittest.TestCase):
-    def test_restored(self):
-        # 2026-12-15 배치: 아이가 고른 소리말을 다른 말로 바꿨다
-        for o, c, want in [("It sounds chompy when I eat .", "It sounds crunchy when I eat it.",
-                            "It sounds chompy when I eat it."),
-                           ("it sounds squid snack when i eat .", "It sounds squishy when I eat it.",
-                            "It sounds squid snack when I eat it.")]:
-            self.assertEqual(fix_sound_slot(o, c), want)
-
-    def test_kept(self):
-        for o, c in [("It sound slurp when l eat .", "It sounds slurpy when I eat it."),
-                     ("It sounds squid snack when I eat .", "It sounds like a squid snack when I eat it."),
-                     ("It sounds eat a meat sounds when I eat.", "It sounds like eating meat when I eat it."),
-                     ("It sounds when it raw when i eat.", "It sounds raw when I eat it."),
-                     # 빈칸에 소리말이 없다: 되돌리면 "It sounds when it raw when I eat it raw."
-                     ("It sounds when it raw when i eat.", "It sounds crunchy when I eat it raw.")]:
-            self.assertEqual(fix_sound_slot(o, c), c)
 
 
 if __name__ == "__main__":

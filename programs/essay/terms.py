@@ -1,117 +1,13 @@
-"""교재 용어 철자 교정: 숙제에 연결된 교재 이름을 보고 그 교재의 핵심 용어를 틀리게 쓴 것을 코드로 고친다.
+"""첨삭본 마무리 규칙: 안전장치·재첨삭이 끝난 첨삭본에서 양식 칸, 반 이름, 단락 제목, un- 부정어를 바로잡는다.
 
-모델은 같은 실수를 글마다 다르게 고친다 (2026-11-30 배치: "Novel Prize"를 고친 글, 6번 다 놔둔 글,
-"Novle"을 "a Novel"로 바꾼 글, "novel prize"로 소문자로 만든 글). 11/28 배치 노벨상 교재 글 193편 중 45편(23%)에
-Novel/Noble Prize가 140번 나왔다. 그 교재 글에서는 "novel"을 '새로운' 뜻으로 쓴 글이 없었다.
-
-- 교재 이름에 용어가 있을 때만 적용한다 (다른 주제 글의 novel / noble은 건드리지 않는다)
-- 철자가 틀린 단어만 바꾸고 없던 단어는 넣지 않는다 ("novel centered" -> "Nobel centered", Prize를 넣지 않음)
-- 안전장치·재첨삭이 끝난 최종 첨삭본에 적용한다 (되돌려지지 않게). 아이 화면에는 다른 교정처럼 빨간 글씨로 보인다
+교재 용어 철자 교정(Novel Prize -> Nobel Prize, 2026-11-30)은 지웠다 (2026-12-21 사용자 결정: 하드코딩하지 않는다).
+숙제 주제를 모델에 주면서(topic.py) 모델이 스스로 고친다.
 """
 import re
 from difflib import SequenceMatcher
 
 from programs.essay.align import opcodes
 from programs.essay.guard import COMMON_WORDS, _close, _is_neg
-
-# 노벨 (2026-11-30 사용자 결정: Prize가 없는 것도 고치고, Nobel 뒤의 price도 Prize로)
-# 혼자 쓴 단어도 고치는 철자 (영어에 없는 말이라 노벨밖에 없다)
-_NOBEL_ALONE = {"nobble", "novle", "nobal", "nobell", "nobil", "nobel"}
-# "novel" "noble"은 원래 뜻("a noble goal", "peace and novel are left out" = 문학)으로도 써서 상 이름 자리에서만 고친다:
-# 이 말 앞이거나 Prize 앞 ("Noble Prize", "novel centered", "noble-centered", "Noble laureate")
-_NOBEL_REAL_WORDS = {"novel", "noble"}
-_NOBEL_NEXT = {"centered", "centred", "centric", "focused", "laureate", "laureates", "winner", "winners", "award", "awards"}
-_WORD = re.compile(r"[A-Za-z]+")
-_PRICE = {"price": "Prize", "prices": "Prizes", "prise": "Prize", "prises": "Prizes"}
-
-
-def _is_nobel(w: str) -> bool:
-    lw = w.lower()
-    return lw in _NOBEL_ALONE or lw in _NOBEL_REAL_WORDS or (lw.startswith("no") and 4 <= len(lw) <= 6
-                                                   and SequenceMatcher(None, lw, "nobel").ratio() >= 0.75)
-
-
-def _prize(w: str) -> str | None:
-    """Nobel 뒤의 상(prize)을 틀리게 쓴 것: prize -> Prize, pirze / preize / przie -> Prize, price -> Prize"""
-    lw = w.lower()
-    if lw in _PRICE:
-        return _PRICE[lw]
-    if lw.startswith("prize"):  # "Prizeis"는 "Prize is"를 붙여 쓴 것이라 모델에 맡긴다
-        return {"prize": "Prize", "prizes": "Prizes", "prized": "Prize"}.get(lw)
-    plural = lw.endswith("s") and len(lw) > 5
-    stem = lw[:-1] if plural else lw
-    if stem.startswith("p") and "z" in stem and 4 <= len(stem) <= 7 \
-            and SequenceMatcher(None, stem, "prize").ratio() >= 0.7:
-        return "Prizes" if plural else "Prize"
-    return None
-
-
-def _fix_nobel(text: str) -> str:
-    words = list(_WORD.finditer(text))
-    edits = {}  # 단어 번호 -> 바꿀 말
-    for k, m in enumerate(words):
-        w = m.group(0)
-        nxt = words[k + 1] if k + 1 < len(words) else None
-        # 다음 단어와 공백·하이픈으로만 떨어져 있을 때만 짝으로 본다
-        joined = nxt is not None and re.fullmatch(r"[ \-]+", text[m.end():nxt.start()]) is not None
-        prize = _prize(nxt.group(0)) if joined else None
-        if prize and (w == "Nobel" or _is_nobel(w)):
-            # 상 이름 두 단어: "Novel pirze" -> "Nobel Prize", "nobel prize" -> "Nobel Prize"
-            edits[k] = "Nobel"
-            edits[k + 1] = prize
-        elif w.lower() in _NOBEL_ALONE:
-            edits[k] = "Nobel"  # "novel centered scientific culture" -> "Nobel centered ..."
-        elif w.lower() in _NOBEL_REAL_WORDS and joined and nxt.group(0).lower() in _NOBEL_NEXT:
-            edits[k] = "Nobel"
-    out, pos = [], 0
-    for k, m in enumerate(words):
-        if k in edits and edits[k] != m.group(0):
-            out += [text[pos:m.start()], edits[k]]
-            pos = m.end()
-    return "".join(out) + text[pos:]
-
-
-# 교재 이름에 이 말이 있으면 그 교정을 쓴다. 새 교재 용어는 여기에 더한다
-_RULES = [("nobel", _fix_nobel)]
-
-
-def fix_terms(corrected: str, book: str | None) -> str:
-    if not book:
-        return corrected
-    b = book.lower()
-    for key, fix in _RULES:
-        if key in b:
-            corrected = fix(corrected)
-    return corrected
-
-
-# 에세이 양식 "The most/next important reason is that ..."의 reason 자리 (2026-12-11 배치 id 10697888):
-# 모델이 "seaxon"을 "season"으로 고쳤고 아이가 쓴 "season"도 그대로 뒀다. 아이 원문 58,434편에서 이 자리의 오타는
-# reson, reoson, reaso, teason, readon 등이다. 양식 문장이라 이 자리에 맞는 말은 reason이다.
-# reason과 철자가 비슷한 말만 바꾼다: thing, point, lesson, motion처럼 아이가 고른 다른 말은 그대로 둔다
-_REASON_SLOT = re.compile(r"\b((?:most|next|first|second|third|last|another|final|other)\s+important\s+)"
-                          r"([A-Za-z]+)(?=\s+(?:is|was|are|were)\s+(?:that|because)\b)", re.I)
-
-
-def _reason_like(w: str) -> str | None:
-    lw = w.lower()
-    plural = lw.endswith("s") and not lw.endswith("ss")
-    stem = lw[:-1] if plural else lw
-    if stem == "reason":
-        return None
-    # "seaxon"이 0.67이다. region(0.67)처럼 있는 단어는 아이가 고른 말일 수 있어 season만 바꾼다
-    if stem == "season" or stem not in COMMON_WORDS and SequenceMatcher(None, stem, "reason").ratio() >= 0.6:
-        word = "reasons" if plural else "reason"
-        return word.capitalize() if w[:1].isupper() else word
-    return None
-
-
-def fix_reason_slot(corrected: str) -> str:
-    """양식 문장의 reason 자리에 남은 오타·잘못 고친 말 ("The most important season is that" -> reason)"""
-    def sub(m):
-        return m.group(1) + (_reason_like(m.group(2)) or m.group(2))
-    return _REASON_SLOT.sub(sub, corrected)
-
 
 # 비어 있는 이름 칸 (2026-12-14 배치 id 10725514): 아이가 "my name is  and i am in navy3M"처럼 이름을 빼먹었는데
 # 모델이 "And"를 이름처럼 넣었다 ("my name is And and I am"). 원문에 "and"가 있어 안전장치(지어낸 고유명사)도 통과했다.
@@ -251,41 +147,6 @@ def fix_class_number(original: str, corrected: str) -> str:
 
 
 _NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third")
-
-
-# ---- 소리말 자리 (2026-12-15) ----
-# 1분 스피치 양식 "It sounds ___ when I eat."의 빈칸은 아이가 고른 소리말이다. 모델이 다른 말로 바꿨다
-# (12-10~12-15 배치 64자리 중 3: "chomp"/"chompy" -> "crunchy", "squid snack" -> "squishy").
-# 고친 빈칸에 아이가 쓴 말이 하나도 남지 않았을 때만 아이 말로 되돌린다
-# ("eat a meat sounds" -> "like eating meat", "when it raw" -> "raw"처럼 아이 말을 살려 고친 것은 둔다).
-_SOUND_O = re.compile(r"\b[IiLl1][Tt]\s+sound(?:s|ed)?\s+(?:is\s+|are\s+)?(.{1,40}?)\s+when\s+[IiLl1]\s+eat\b")
-_SOUND_C = re.compile(r"(\bIt\s+sounds\s+)(.{1,40}?)(\s+when\s+I\s+eat\b)")
-_SLOT_SKIP = {"a", "an", "the", "like", "it", "is", "are", "when"}
-
-
-def _slot_words(s: str) -> list[str]:
-    return [w.lower() for w in re.findall(r"[A-Za-z]+", s) if w.lower() not in _SLOT_SKIP]
-
-
-def fix_sound_slot(original: str, corrected: str) -> str:
-    o_slots = [m[1] for m in _SOUND_O.finditer(original)]
-    c_slots = list(_SOUND_C.finditer(corrected))
-    if not o_slots or len(o_slots) != len(c_slots):
-        return corrected
-    out, last = [], 0
-    for o, m in zip(o_slots, c_slots):
-        ow, cw = _slot_words(o), _slot_words(m[2])
-        # 같은 말의 다른 꼴은 앞부분이 그대로일 때만 (slurp -> slurpy). squid -> squishy는 앞 4글자가 같아도 다른 말
-        kept = any(a.startswith(b) or b.startswith(a) or _close(a, b) for a in ow for b in cw)
-        # 빈칸에 "when"이 들어 있으면 아이가 소리말을 안 쓴 것이다 ("It sounds when it raw when i eat"):
-        # 되돌리면 "It sounds when it raw when I eat it raw."가 된다
-        if ow and cw and not kept and not _HANGUL_RE.search(o) and not re.search(r"\bwhen\b", o, re.I):
-            out.append(corrected[last:m.start(2)] + o.strip())
-            last = m.end(2)
-    return "".join(out) + corrected[last:] if out else corrected
-
-
-_HANGUL_RE = re.compile(r"[가-힣]")
 
 
 # 단락 제목 되살리기 (2026-11-26 사용자 결정: Intro / Body / Conclusion 같은 단락 제목은 지우지 않는다).

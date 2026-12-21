@@ -41,14 +41,6 @@ class Dropped(unittest.TestCase):
     def test_more_reasons_in_two_reason_frame(self):
         self.check(TWO_REASONS, "Write another reason about homework because you only have two.")
 
-    def test_frame_speech_off_frame(self):
-        # 틀 스피치는 질문 + 인사로 끝나는 게 틀이다: 마무리 바꾸기, 다른 음식 이야기는 틀 밖
-        for sug in ["End your speech with a sentence that says what food you like again.",
-                    "Tell us what other food makes you happy.",
-                    "Tell us what kind of food makes you happy.",
-                    "Tell us what you will eat next time."]:
-            self.check(FRAME_SPEECH, sug)
-
     def test_do_not_start_with_first(self):
         self.check("First, it helps. Second, it is fun.",
                    "Try starting your sentences with different words instead of 'First' or 'Second'.")

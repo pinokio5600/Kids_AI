@@ -117,31 +117,6 @@ def _pol(w: str) -> str | None:
     return "+" if lw in _GOOD else "-" if lw in _BAD else None
 
 
-# danger/dangers <-> dangerous (2026-12-07 배치): "is children to dangers online" -> "are dangerous for children online"이
-# 좋다/나쁘다 순서가 바뀐 것([] -> [-])으로 걸렸다. danger를 _BAD에 넣으면 "protect kids from danger" -> "kids are
-# dangerous"(뜻 뒤집힘)와 danger 있는 문장에 harmful 덧붙이기가 통과해서, 걸린 문장을 풀어 줄 때만 좁게 쓴다 (_danger_same)
-_DANGER = {"danger", "dangers", "dangerous"}
-_PROTECT = {"from", "protect", "protects", "protected", "protecting", "protection", "safe", "safely", "safety", "safer",
-            "prevent", "prevents", "prevented", "avoid", "avoids", "avoided", "free", "reduce", "reduces", "reduced",
-            "without", "escape", "rescue", "save", "saves", "saved", "away", "out"}
-
-
-def _danger_same(os_: list[str], cs_: list[str], check=lambda a, b: True) -> bool:
-    """danger/dangers와 dangerous를 같은 말로 보면 좋다/나쁘다 순서가 같고 check(원문, 첨삭)도 통과하는가.
-    지키는 말(protect, safe, from ...)이 그대로이고, danger 계열을 빼고 본 좋다/나쁘다 순서도 같을 때만
-    (다른 평가 단어를 지우거나 넣은 것을 danger가 가리지 않게)"""
-    ol, cl = [w.lower() for w in os_], [w.lower() for w in cs_]
-    if not (set(ol) | set(cl)) & {"danger", "dangers"}:
-        return False
-    if sorted(w for w in ol if w in _PROTECT) != sorted(w for w in cl if w in _PROTECT):
-        return False
-    if _polarity([w for w in ol if w not in _DANGER]) != _polarity([w for w in cl if w not in _DANGER]):
-        return False
-    def norm(ws):
-        return ["dangerous" if w in _DANGER else w for w in ws]
-    return _polarity(norm(ol)) == _polarity(norm(cl)) and check(norm(ol), norm(cl))
-
-
 def _polarity(words: list[str]) -> list[str]:
     """문장 안 좋다/나쁘다 단어의 순서. 같은 표시가 이어지면 하나로 ("good and helpful" -> +)"""
     out = []
@@ -454,23 +429,6 @@ def _content(words) -> list[str]:
     return [w.lower() for w in words if w[:1].isalpha() and w.lower() not in _FUNCTION]
 
 
-# 디베이트 양식 문장: "X가 중요하다"는 뜻으로 쓰는 틀이라 끊긴 문장 끝에 "is/are important"를 붙여도 뜻이 안 바뀐다
-# ("Our first argument is that hands-on learning." -> "... learning is important.", 2026-12-02 사용자 결정).
-# 의견 문장("I think that X.", "I believe that X.")에서는 계속 막는다: 아이 입장과 반대가 된 글이 있었다
-# 에세이 양식 "The next important reason is that X."도 막는다 (2026-12-07 사용자 결정): 아이 자신의 이유라 끊긴 곳을
-# "is important"로 채우면 이유를 지어낸다. 스마트폰에 반대하는 글이 "reason is that smartphones are important."가 됐다
-_DEBATE_FRAME = re.compile(r"\b(?:argument|point)s? (?:is|was) that\b"
-                           r"|\b(?:side|team|teams|government|opposition|proposition|speaker) "
-                           r"(?:said|says|argued|argues|claimed|claims|stated|states)\b"
-                           r"|\b(?:we|they) (?:have )?told you that\b")
-
-
-def _framed_important(sentence: str, new: list[str]) -> bool:
-    """디베이트 틀 문장에 "is important" / "are important"만 넣은 수정"""
-    return bool(_DEBATE_FRAME.search(sentence.lower())) and \
-        [w.lower() for w in new if w[:1].isalpha()] in (["is", "important"], ["are", "important"])
-
-
 _COPULA = {"is", "are", "was", "were", "be", "been", "being", "am", "isn't", "aren't", "wasn't", "weren't"}
 _PRED_ADV = {"very", "so", "really", "more", "most", "less", "least", "not", "too", "also", "quite", "much", "even",
              "still", "always", "never", "extremely", "pretty"}
@@ -534,8 +492,6 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
     new_eval = [w for w in _content(new) if w in EVALUATIVE and (
         w not in o_words and not any(respelled(w, x) for x in o_words if len(x) >= 2)  # "bd" -> "bad"
         or c_list is not None and w in o_words and predicate(w) and grew(w))]
-    if new_eval and _framed_important(o_sentence, new):
-        new_eval = []
     if len(added) > MAX_ADDED or new_clause or new_eval or \
             any(w in ("[", "(") for w in new) and not any(w in ("[", "(") for w in old):
         why.append("added_words")
@@ -947,14 +903,12 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
                 break
     for s in {sent[min(i1, len(sent) - 1)] for _, i1, _, _, _ in ops}:
         os_, cs_ = o_seq.get(s, []), c_seq.get(s, [])
-        if _polarity(os_) != _polarity(cs_) and not _danger_same(os_, cs_):
+        if _polarity(os_) != _polarity(cs_):
             why_by_sent.setdefault(s, set()).add("negation")
         ol, cl = [w.lower() for w in os_], [w.lower() for w in cs_]
         # 비교 "than good / than harm"이 문장에서 사라짐 ("does more than good" -> "does more good", 2026-12-02).
         # 겹친 than 하나 지우기("more than harm than good" -> "more harm than good")는 하나가 남아서 통과
-        # ("greater than the dangerous" -> "greater than the dangers"는 같은 말로 본다)
-        if _than_pol(ol) and not _than_pol(cl) and \
-                not _danger_same(os_, cs_, lambda a, b: _than_pol(b) >= _than_pol(a)):
+        if _than_pol(ol) and not _than_pol(cl):
             why_by_sent.setdefault(s, set()).add("negation")
         # 비교하는 두 말을 맞바꿈 ("born rather than made" -> "made rather than born", 2026-12-09 배치 id 10694136):
         # 좋다/나쁘다 단어가 아니면 위 순서 검사가 못 본다

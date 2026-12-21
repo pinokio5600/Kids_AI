@@ -98,10 +98,10 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
 - 교재: 배치가 글을 읽을 때 숙제의 교재 단원·교재 이름도 읽는다 (`store.py`, HC_HomeWork_Detail.BookUnitIdx -> P_Book_Unit -> P_Book,
   2026-11-30). 반마다 숙제는 따로지만 같은 단원이면 같은 주제 (11/28 배치 220편: 숙제 61개 -> 단원 10개, 217편 연결).
   단원의 본문·질문 칸은 비어 있어서 교재 이름·단원명만 있다. 디베이트 교재는 이름에 주제(motion)가 없다
-- `terms.py`: 교재 이름에 Nobel이 있는 글은 Novel/Noble/Nobble Prize, Nobel pirze/price 등을 코드로 Nobel Prize로 고친다
-  (안전장치·재첨삭 뒤, 2026-11-30). 철자 틀린 단어만 바꾸고 Prize를 넣지는 않는다 ("novel centered" -> "Nobel centered").
-  novel/noble은 원래 뜻으로도 써서 Prize·centered·laureate 앞에서만 고친다. 11/28 노벨 교재 글 193편 중 45편에 틀린 철자 140곳.
-  모델은 같은 실수를 글마다 다르게 고쳤다 (6번 다 놔둔 글, "Novle" -> "a Novel")
+- 교재 용어 철자 규칙(Novel Prize -> Nobel Prize)은 지웠다 (2026-12-21, 하드코딩하지 않기로 함). 주제를 받으면 모델이 스스로
+  고친다. 음식 스피치에만 쓰던 소리말 자리("It sounds ___ when I eat")·제안 거르기, 노벨상 낱말로 제안 거르기,
+  한 문장·낱말만 보던 reason 자리("The most important seaxon is that"), danger/dangerous 예외, "is important" 예외도 지웠다.
+  규칙을 끄고 돌린 12월 노벨상 글 18편에서 남은 오류 0, 주제 찾기는 382편 모두 결과가 같음
 - `guard.py` 입장 뒤집기: agree ↔ disagree, harm ↔ good 같은 찬반 낱말의 순서가 원문과 달라진 문장은 되돌린다 (2026-11-30).
   주제를 넣었더니 모델이 아이의 결론을 이유에 맞춰 반대로 고친 글이 나왔다. 저장된 결과 2040편에서 91문장이 새로 되돌려짐
 - 주제 찾기 (`topic.py`, `.env` `ESSAY_TOPIC=1`일 때만, 2026-11-30): DB에 주제 칸이 없어서 아래처럼 찾아 첨삭·제안 호출에
@@ -131,10 +131,9 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
 - `guard.py` 뜻 바뀜 규칙 추가 (2026-12-02 배치 검토): "than good/harm" 비교가 사라진 문장("does more than good" ->
   "does more good"), except/excluding 개수가 바뀐 문장("except participants" -> "to participants"), 평가하는 말
   (important, significant, wrong ...)을 새로 넣어 끊긴 문장을 채운 것("... progress is important"), 원문 구절을 다시 넣어
-  두 번이 된 것은 문장째 되돌리고 재첨삭한다. 디베이트 틀 문장("Our first argument is that X.", "The government side
-  said X.", "We have told you that X.")에 "is/are important"만 붙인 것은 뜻이 안 바뀌어서 허용한다 (사용자 결정).
+  두 번이 된 것은 문장째 되돌리고 재첨삭한다.
   의견 문장("I think that X." -> "X is important")은 아이 입장과 반대가 된 글이 있어서 계속 막는다.
-  저장된 평가 결과 1511편에서 새로 걸린 문장 8개 (디베이트 틀 허용 전 16개). 다른 말을 대문자 고유명사로 바꾼 것("centered development" -> "Center for Development")을 막는 규칙도
+  저장된 평가 결과 1511편에서 새로 걸린 문장 8개. 다른 말을 대문자 고유명사로 바꾼 것("centered development" -> "Center for Development")을 막는 규칙도
   넣어 봤지만 걸린 21개 중 절반이 제목을 맞게 고친 교정이라 뺐다. 디베이트 요약의 끊긴 문장("Our first argument is that X.")도 이제 "is important"를 붙이지 않는다
 - `terms.py` `keep_un_negation` (2026-12-21): un- 뒤가 실제 낱말이면 부정으로 보고, 첨삭에서 un-만 떨어져 뜻이 뒤집히면 고친다
   ("unimportant" -> "important"는 아이가 쓴 unimportant로, "is unvaluable" -> "invaluable"은 "not valuable"로). 모델 호출 없음.

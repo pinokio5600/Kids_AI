@@ -55,7 +55,7 @@ async def run(ids: list[int], dry_run: bool) -> int:
         try:
             topic = find_topic(conn, r["item_id"], r["unit_id"], r["wdate"], r["hw_title"], r["book"],
                                r["lec_kind"])
-            res = await grade_essay(r["writing"], topic, r["level"], book=r["book"])
+            res = await grade_essay(r["writing"], topic, r["level"])
         except Exception as e:
             log(f"[{n}/{len(targets)}] id={r['id']} 실패: {type(e).__name__}: {str(e)[:200]}")
             continue

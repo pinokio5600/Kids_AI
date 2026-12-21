@@ -25,7 +25,6 @@ from difflib import SequenceMatcher
 
 from programs.essay import store
 from programs.essay.guard import _polarity
-from programs.essay.terms import fix_terms
 
 # "THBT ...", "the motion (that) ...", "motion: ..." 뒤의 주제 문장
 _MOTION = re.compile(r"(?:\bTHBT\b|\bmotion\b)[\s,:\"'“‘]*(?:(?:is|was)\s+)?(?:that\s+)?[\"'“‘]?"
@@ -145,11 +144,10 @@ def talk_topic(texts: list[str], min_count: int = 2, min_share: float = 0.5) -> 
 _cache: dict = {}
 
 
-def _debate_motion(conn, item_id: int | None, unit_id: int | None, wdate: str | None, book: str | None) -> str | None:
+def _debate_motion(conn, item_id: int | None, unit_id: int | None, wdate: str | None) -> str | None:
     """같은 숙제 -> 같은 단원 -> 같은 교재 순서로 넓혀 가며 아이들이 옮겨 쓴 주제 문장을 찾는다"""
     def pick(writings, min_count, min_share):
-        # 교재 용어 철자를 먼저 맞춘다 (Novel/Noble Prize가 섞이면 "Nobel"이 소수 단어가 돼 빠졌다)
-        return consensus([fix_terms(t, book) for t in writings], min_count, min_share)
+        return consensus(writings, min_count, min_share)
 
     motion = pick(store.fetch_item_writings(conn, item_id), 2, 0.5) if item_id else None
     if not motion and unit_id and wdate:
@@ -175,7 +173,7 @@ def find_topic(conn, item_id: int | None, unit_id: int | None, wdate: str | None
         news = _news(book)
         subject = news or _title_topic_line(hw_title)
     elif lec_kind in store.LEC_DEBATE:
-        motion = motion or _debate_motion(conn, item_id, unit_id, wdate, book)
+        motion = motion or _debate_motion(conn, item_id, unit_id, wdate)
         subject = _title_topic_line(hw_title)
     elif not motion:
         subject = _title_topic_line(hw_title) or \

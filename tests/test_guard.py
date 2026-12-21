@@ -101,8 +101,7 @@ class Revert(unittest.TestCase):
                    "Students do not understand the homework if they are tired.", "added_words")
 
 
-    def test_danger_same_word_does_not_hide_flips(self):
-        # danger/dangers = dangerous로 보는 건 걸린 문장을 풀 때만 (2026-12-07). 아래는 계속 막아야 한다
+    def test_danger_flips(self):
         self.check("It brings more danger than good to children.", "It brings more good than danger to children.", "negation")
         self.check("Phones protect kids from danger.", "Phones are dangerous for kids.", "negation")  # 지키는 말이 사라짐
         self.check("Phones are dangerous for kids.", "Phones protect kids from danger.", "negation")
@@ -486,26 +485,9 @@ class Pass(unittest.TestCase):
     def test_kid_wrote_title_in_caps(self):
         self.check("My favorite book is the BABYSITTERS CLUB.", "My favorite book is The Baby-Sitters Club.")
 
-    def test_debate_frame_important(self):
-        # 디베이트 틀 문장에 "is/are important"만 붙인 것은 허용 (2026-12-02 사용자 결정)
-        self.check("Our first argument is that hands-on learning.", "Our first argument is that hands-on learning is important.")
-        self.check("The proposition side said that protection form data leaks.",
-                   "The proposition side said that protection from data leaks is important.")
-        self.check("We have told you that human rights and equality.",
-                   "We have told you that human rights and equality are important.")
-
     def test_debate_term_poi_kept(self):
         self.check("Because they do many POI than opposition team.", "Because they make more POIs than the opposition team.")
         self.check("poi is a food from Hawaii.", "Poi is a food from Hawaii.")
-
-    def test_danger_noun_to_adjective(self):
-        # dangers -> dangerous는 같은 말의 다른 꼴 (2026-12-07 배치에서 주장 뒤집힘으로 잘못 걸렸다)
-        self.check("The first reason is that phone is kids to dangers online.",
-                   "The first reason is that phones are dangerous for kids online.")
-        self.check("Phones can be a danger for kids.", "Phones can be dangerous for kids.")
-        self.check("Students can be dangerous in online place.", "Students can be in danger in online places.")
-        # 이미 있는 평가 단어의 다른 꼴로 고친 것은 덧붙이기가 아니다
-        self.check("It was dangerous because she is danger.", "It was dangerous because she was dangerous.")
 
     def test_existing_judgment_word_respelled_or_moved(self):
         # 문장에 이미 있는 평가 단어: 철자 고치기·자리 옮기기는 늘어난 게 아니라 통과 (2026-12-07)
@@ -514,7 +496,6 @@ class Pass(unittest.TestCase):
         self.check("Today I will talk about AI pets VS real pets: which one is better?",
                    "Today, I will talk about which one is better between AI pets vs. real pets.")
         self.check("They are good at sports and more good at studying.", "They are good at sports and better at studying.")
-        self.check("The benefits are greater than the dangerous.", "The benefits are greater than the dangers.")
 
     def test_believe_in(self):
         # "believe that X." -> "believe in X."는 대부분 맞는 교정이라 막지 않는다

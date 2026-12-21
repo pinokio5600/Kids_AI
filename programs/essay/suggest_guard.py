@@ -69,12 +69,11 @@ _SUG_COMMA_BECAUSE = re.compile(r"comma.*\bbecause\b|\bbecause\b.*comma", re.I)
 _SUG_TENSE = re.compile(r"past tense|verb tenses?|\btenses?\b", re.I)
 _SUG_CAPITAL_ANY = re.compile(r"capital", re.I)
 # 실존 인물·발견·사건을 찾아야 하는 예시 요구: 프롬프트로 막아도 나온다 (2026-11-27 블라인드: 4~5학년 엉뚱함의 절반)
-# "a real example ...", "an example of a specific discovery ..." (famous·news는 글 내용에 흔해서 넣지 않았다)
+# "a real example ..." (famous·news는 글 내용에 흔해서 넣지 않았다). scientist, medicine 같은 노벨상 낱말로 거르던 것은
+# 지웠다 (2026-12-21, 하드코딩하지 않는다)
 # "real" 한 단어로 거르면 주제 낱말("real pets", "a real dog", "a real villain")이 든 제안까지 지웠다 (2026-12-17 Gemma
 # 개발셋 3개 모두). 실제 사례를 요구하는 말만 거른다.
-_SUG_REAL_WORLD = re.compile(r"\breal(?:[- ]world)? (?:examples?|persons?|people|events?|stor(?:y|ies)|facts?|news|cases?|names?)\b|"
-                             r"\bexamples? of (?:a |an |one )?(?:specific |real )?"
-                             r"(?:discover(?:y|ies)|scientists?|inventors?|inventions?|technolog(?:y|ies)|medicines?|winners?)\b", re.I)
+_SUG_REAL_WORLD = re.compile(r"\breal(?:[- ]world)? (?:examples?|persons?|people|events?|stor(?:y|ies)|facts?|news|cases?|names?)\b", re.I)
 # 입장 확인 제안 (2026-11-30): 모델이 직접 쓴 것은 지운다. 입장이 맞는 글에도 붙었다 (72편 중 4편).
 # 입장 판정 호출이 분명히 다를 때만 정해진 문장을 넣는다 (grade.py side_mismatch)
 _SUG_SIDE = re.compile(r"\bcheck (?:your|which) side\b|\bwhich side\b|\bsame side\b", re.I)
@@ -117,11 +116,6 @@ MIN_TRANSITIONS = 3  # 서로 다른 연결어를 이만큼 쓰면 연결어 제
 FRAME_MAX_WORDS = 100
 _FRAME_INTRO = re.compile(r"\bname is\b", re.I)  # "may name is"
 _FRAME_END = re.compile(r"\?\s*(?:\n\s*)?thank(?:s| you)(?: for)? listen[^\n?]*$", re.I)  # "for reading my essay"는 의견글
-
-
-# 틀 스피치에서 프롬프트로 막아도 남는 제안: 다른 음식·다음에 먹을 것 (틀에 없는 새 주제), 마무리 바꾸기
-# (dry-run 22편: "Tell us what other food makes you happy" 7편). "another reason"은 another라 걸리지 않는다
-_SUG_FRAME_OFF = re.compile(r"\bother\b|\bkind of food\b|\bnext time\b|\bwill eat next\b|\b(?:end|finish|close)\b.*\bspeech\b|\bagain\b", re.I)
 
 
 def frame_speech(essay: str) -> bool:
@@ -265,7 +259,6 @@ def filter_suggestions(essay: str, suggestions: list[str],
     """-> (남길 제안, [(지운 제안, 이유)]). corrected를 주면 첨삭에 실제로 있는 실수 종류로도 거른다."""
     facts = essay_facts(essay)
     types = mistake_types(essay, corrected) if corrected is not None else None
-    frame = frame_speech(essay)
     kept, dropped = [], []
     for s in suggestions:
         if (t := strip_praise(s)) is None:
@@ -277,9 +270,6 @@ def filter_suggestions(essay: str, suggestions: list[str],
             continue
         if corrected is not None and (q := _quotes_own_fix(essay, corrected, s)):
             dropped.append((s, f"AI 첨삭이 넣은 말 '{q}'을 지적"))
-            continue
-        if frame and _SUG_FRAME_OFF.search(s):
-            dropped.append((s, "문장 틀 스피치에 틀 밖 내용·마무리 바꾸기"))
             continue
         if _SUG_MORE_REASONS.search(s) and _TWO_REASON_FRAME.search(essay):
             dropped.append((s, "이유 두 개 양식에 이유를 더 쓰라고 함"))

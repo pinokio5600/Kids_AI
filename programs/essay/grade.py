@@ -18,8 +18,8 @@ from programs.essay.salvage import retry_problem, salvage_reverted
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict, restated_motion, written_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
-from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot, fix_reason_slot,
-                                  fix_heading, fix_sound_slot, fix_terms, keep_un_negation)
+from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot,
+                                  fix_heading, keep_un_negation)
 
 
 class EssayScores(BaseModel):
@@ -145,9 +145,8 @@ async def side_mismatch(essay: str, topic: str | None, model: str) -> str | None
 
 
 async def grade_essay(essay: str, topic: str | None = None, level_name: str | None = None,
-                      model: str | None = None, think: bool = False, book: str | None = None) -> EssayResponse:
-    """에세이를 첨삭(틀린 것만 고침)하고 채점해서 아이용 HTML과 함께 반환.
-    book: 숙제에 연결된 교재 이름 (store.PendingEssay.book). 있으면 그 교재 용어 철자를 코드로 고친다 (terms.py)"""
+                      model: str | None = None, think: bool = False) -> EssayResponse:
+    """에세이를 첨삭(틀린 것만 고침)하고 채점해서 아이용 HTML과 함께 반환."""
     text = strip_scaffolding(essay)
     if not text:
         raise HTTPException(status_code=422, detail="과제 양식을 빼고 나니 에세이 내용이 없습니다.")
@@ -185,10 +184,6 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected, salvaged = salvage_reverted(corrected, first_reverted, reverted, retried)
     # un- 부정어에서 un-만 떨어져 뜻이 뒤집힌 것 되돌리기 ("unimportant" -> "important", "unvaluable" -> "invaluable")
     corrected = keep_un_negation(text, corrected)
-    # 교재 용어 (Novel Prize -> Nobel Prize): 안전장치·재첨삭 뒤에 고쳐서 되돌려지지 않게 한다
-    corrected = fix_terms(corrected, book)
-    # 양식 문장 reason 자리 ("The most important seaxon/season is that" -> reason, programs/essay/terms.py)
-    corrected = fix_reason_slot(corrected)
     # 비어 있는 이름 칸 ("my name is  and"): 모델이 넣은 말 대신 [your name]으로 이름이 빠졌다고 알려 준다
     corrected = fix_name_slot(text, corrected)
     # 원문에 없는 반 번호를 지어 넣은 것 빼기 ("lm navym" -> "Navy 1M" -> "Navy M"), 아이가 쓴 번호를 바꾼 것 되돌리기.
@@ -196,8 +191,6 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected = fix_class_number(text, corrected)
     # 붙여 쓴 반 이름은 띄우지 않는다 ("nevy3M" -> "Navy3M", programs/essay/terms.py)
     corrected = fix_class_spacing(text, corrected)
-    # 양식 "It sounds ___ when I eat"의 소리말을 다른 말로 바꾼 것 되돌리기 ("chompy" -> "crunchy" -> "chompy")
-    corrected = fix_sound_slot(text, corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
     corrected = fix_punct(text, corrected)
     # 모델이 지운 단락 제목([Body], ♡ Introduction, (Rebuttal)) 되살리기: 맨 마지막에 원문 그대로 넣는다 (programs/essay/terms.py)
