@@ -142,7 +142,7 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   재첨삭 대상 77문장에서 살린 문장 35 -> 39, 잃은 문장 0. 이 계열은 7개 중 2개만 고쳐지고 나머지는 원문으로 남는다
 - 디베이트 용어 POI (2026-12-02): "poi"가 흔한 단어 목록에 있어서 이름 보호 규칙이 못 지켰다 ("searching POI" -> "points").
   대문자로 쓴 POI/POIs를 지우거나 다른 말로 바꾸면 자리와 상관없이(줄 맨 앞 "POI: ..."도) 되돌린다 (`guard.py` `DEBATE_TERMS`).
-  선생님 첨삭 데이터 58,000편 중 332편에 나온다. PM, LO 같은 다른 약어는 이미 이름 규칙이 지킨다
+  아이 원문 58,434편 중 275편에 나온다. PM, LO 같은 다른 약어는 이미 이름 규칙이 지킨다
 - 중복 구절 검사는 내용어끼리 비교한다 (2026-12-02): 모델이 "to remain in scientific development"처럼 기능어를 끼워 넣어
   빠져나갔다. 12/2 배치 중 새 코드로 결과가 달라지는 16편을 `essay_redo.py`로 다시 저장 (사용자 결정, 1편은 다시 돌린
   결과가 더 어색해서 제외). 덮어쓰기 전 첨삭본은 `data/essay/backups/redo_20261202_135716.json`
@@ -161,8 +161,8 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
 - 다시 첨삭해서 덮어쓰기 (`scripts/essay_redo.py --date YYYY-MM-DD [--dry-run]`): 코드가 나아졌을 때 그날 배치 결과를 갱신.
   첨삭자가 시스템 계정이고 첨삭본이 읽어 둔 그대로일 때만 쓴다 (`store.resave`). 기존 첨삭본은 `data/essay/backups/`에 백업
 - 채점 기준·레벨별 학년: `rubric.py`
-- 선생님 첨삭 데이터 변환: `scripts/build_teacher_dataset.py`
-- 선생님 첨삭과 비교 평가: `scripts/eval_essay.py`
+- 예전 첨삭 데이터 변환 (평가셋의 아이 원문을 만들 때 씀): `scripts/build_teacher_dataset.py`
+- 평가셋 실행·결과 요약: `scripts/eval_essay.py` (선생님 첨삭·점수와는 비교하지 않는다, 2026-12-21)
 - 배치 결과 꺼내기 (읽기만): `.venv/bin/python scripts/essay_export.py [--date YYYY-MM-DD]` -> `data/essay/exports/<날짜>.html` (원문 / AI 첨삭 카드에 순번 #1~ 표시, 브라우저로 열기)
 
 ## STT / 포트폴리오 채점

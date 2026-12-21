@@ -86,8 +86,8 @@ def fix_terms(corrected: str, book: str | None) -> str:
 
 
 # 에세이 양식 "The most/next important reason is that ..."의 reason 자리 (2026-12-11 배치 id 10697888):
-# 모델이 "seaxon"을 "season"으로 고쳤고 아이가 쓴 "season"도 그대로 뒀다. 선생님 첨삭 58k에서 이 자리의 reason 오타
-# (reson, reoson, reaso, teason, readon ...)는 모두 reason으로 고쳤고, season이 이 자리에 맞게 쓰인 글은 없었다.
+# 모델이 "seaxon"을 "season"으로 고쳤고 아이가 쓴 "season"도 그대로 뒀다. 아이 원문 58,434편에서 이 자리의 오타는
+# reson, reoson, reaso, teason, readon 등이다. 양식 문장이라 이 자리에 맞는 말은 reason이다.
 # reason과 철자가 비슷한 말만 바꾼다: thing, point, lesson, motion처럼 아이가 고른 다른 말은 그대로 둔다
 _REASON_SLOT = re.compile(r"\b((?:most|next|first|second|third|last|another|final|other)\s+important\s+)"
                           r"([A-Za-z]+)(?=\s+(?:is|was|are|were)\s+(?:that|because)\b)", re.I)
@@ -205,7 +205,7 @@ _CLASS_NUM = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{3,}) ?(\d)([MmTt])(?![A-Za-z
 
 def fix_class_number(original: str, corrected: str) -> str:
     """원문에 없는 반 번호를 빼고 아이가 쓴 만큼만 둔다 ("navym" -> "Navy M", "Navy" -> "Navy").
-    번호를 숫자 아닌 꼴로 쓴 것은 두다: "IM" "lm" "!M" "$M"(1·4 오타), "threeM", "navy one" (58k 선생님 첨삭에서 확인)"""
+    번호를 숫자 아닌 꼴로 쓴 것은 두다: "IM" "lm" "!M" "$M"(1·4 오타), "threeM", "navy one" (아이 원문에서 확인)"""
     flat = re.sub(r"\s", "", original.lower())
 
     def sub(m):

@@ -179,7 +179,7 @@ def _stance_against(words: list[str], i: int, j: int) -> int:
     재첨삭이 "I am against that Nobel Prize; it is bad"로 입장을 뒤집어 저장됐다.
     앞이 I/we가 아닌 against("protect against", "is against the law")는 세지 않는다.
     oppose는 세지 않는다: 아이들 철자(opposite, appose)와 팀 이름(the Opposition)에 맞는 교정이 걸렸다
-    (선생님 첨삭 58,434쌍으로 비교: against만 세면 새로 걸리는 문장 11, oppose까지 세면 42)"""
+    (2026-12-21 모델 출력 10,927건: oppose까지 세면 2편이 더 막히고 그중 1편은 맞는 교정 opposite -> opposed)"""
     n = 0
     for k in range(i, j):
         lw = words[k].lower()
@@ -213,7 +213,7 @@ _NEG_GLUED = {"dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "ha
               # 't가 잘린 것 ("my team didn'" -> 토큰 "didn"): 영어 낱말이 아니라서 넣는다. "don"(이름) "haven"(낱말)은 뺀다
               "didn", "doesn", "couldn", "wouldn", "shouldn", "isn", "wasn", "weren", "aren", "hasn", "hadn"}
 # n 없이 't만 붙인 것은 앞이 조동사일 때만 부정어다 ("does't" "should't" "dont't" "cant't").
-# "I't"(It 오타)를 부정어로 세면 모델이 맞게 지운 것을 되돌린다 (58k·모델 출력 확인)
+# "I't"(It 오타)를 부정어로 세면 모델이 맞게 지운 것을 되돌린다 (모델 출력 확인)
 _AUX_T = {"do", "does", "did", "dose", "doe", "dos", "should", "shoud", "could", "coud", "would", "woud", "is", "was",
           "are", "were", "ca", "can", "cant", "dont", "have", "has", "had", "must", "wo", "need"}
 
@@ -657,7 +657,7 @@ _CONC_TWO = {("in", "conclusion"), ("to", "sum"), ("to", "conclude"), ("in", "su
 def therefore_like(tokens: list[str]) -> bool:
     """문장 첫머리가 therefore거나 아이가 잘못 쓴 therefore인가 (입장 검사 stance.py도 쓴다).
     그대로 쓴 말(there, three, furthermore)은 아니다. 띄어 쓴 "there fore", 쉼표가 붙은 "there for,"는 맞다
-    (선생님 첨삭 원문 문장 첫머리: therfore 273, therefor 270, there for 119, there fore 106, terefore 12 ...)"""
+    (아이 원문 58,434편 문장 첫머리: therefor 309, therfore 290, there for 119, there fore 106, terefore 12)"""
     ws = [w.lower() for w in tokens[:3]]
     if not ws or not ws[0][:1].isalpha():
         return False
@@ -845,8 +845,9 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     # 같은 말이 두 번 나와도 절을 넘으면 걸린다 ("Phones are not good ... but books are good" -> "... books are not good"),
     # 꾸미는 말이 없는 부정어(문장 끝 "not.")는 그런 것끼리만 짝짓는다
     # ("Kids are not dangerous but phones are." -> "Kids are dangerous but phones are not.")
-    # 선생님 첨삭 58,434쌍 비교로 정했다 (꾸미는 말만 볼 때 새로 걸리는 문장 1376 -> 이 규칙 215, 모두 선생님이 다시 쓴 문장.
-    # 평가 1200편 모델 출력 0, 배치 1077편 아이 화면 6: 맞는 교정을 잃은 것 3)
+    # 2026-12-21 모델 출력 확인 (첨삭 10,927건, 되돌린 문장 1,313개): 아이 문장 1개에서 뜻이 바뀐 것을 막고,
+    # 맞는 교정 3개를 잃는다 ("every hero was not born a hero" -> "not every hero was born a hero").
+    # 교정을 놓치는 것보다 뜻이 바뀌는 쪽이 더 나빠서 그대로 둔다
     def contentish(w):
         lw = w.lower()
         return w[:1].isalnum() and lw not in _FUNCTION and lw not in _NEG_SKIP and not _is_neg(w)
@@ -1112,8 +1113,8 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
             # 대소문자만 바뀐 말은 정렬에서 같은 말이라, 문장을 되돌려도 첨삭본 글자가 남는다. 일부러 이렇게 둔다:
             # 되돌린 문장에서도 대소문자 교정("Second, Dangerous" -> dangerous, Ai -> AI)이 살아남는다.
             # 모델이 문장 경계를 옮긴 문장("nevy3M Today i" -> "Navy 3M today. I")을 되돌리면 "today"가 소문자로 남는
-            # 일이 있지만, 원문 글자로 돌리는 규칙을 58k 선생님 첨삭에 돌려 보니 잃는 교정(my Essay, foreign Countries,
-            # pets VS real ...)이 얻는 것보다 훨씬 많았다 (2026-12-14, 78편 중 나아진 것 약 8편)
+            # 일이 있지만, 원문 글자로 돌리면 맞는 교정(i -> I, jewish -> Jewish, Because -> because)을 많이 잃는다
+            # (2026-12-21 모델 출력에서 되돌린 문장 1,313개 중 148개가 달라짐)
             out.append(new)
             continue
         s, why = owner[k], op_why[k]

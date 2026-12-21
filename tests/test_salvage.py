@@ -1,7 +1,7 @@
 """되돌린 문장 다루기(programs/essay/salvage.py) 회귀 테스트.
 
 실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
-예문은 실제 학생 글이 아니라 배치·58k 검사에서 나온 경우를 재현하도록 만든 문장이다.
+예문은 실제 학생 글이 아니라 배치 검사에서 나온 경우를 재현하도록 만든 문장이다.
 """
 import unittest
 

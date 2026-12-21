@@ -91,8 +91,10 @@ _FORMS = [{"is", "are", "was", "were", "am", "be", "been"}, {"have", "has", "had
           {"your", "you're"}, {"to", "too"}, {"then", "than"}, {"much", "many"}]
 _ARTICLES = {"a", "an", "the"}
 _PREPS = {"in", "on", "at", "of", "for", "to", "from", "with", "by", "about", "into", "onto", "as"}
-# 58k 선생님 첨삭에 되살리기를 돌려 본 결과 (2026-12-14): 철자가 비슷해도 뜻이 바뀌는 짝이 있었다
+# 철자가 비슷해도 뜻이 바뀌는 짝은 되살리지 않는다
 # (able -> unable, unimportant -> important, he -> she, our -> your, would -> could, equality -> equity, movie -> move)
+# 2026-12-21 모델 출력에서 되돌린 문장 1,313개: 막은 오류 0, 잃은 맞는 교정 2 (take -> talk, isequality -> inequality).
+# 뜻이 뒤집히는 것을 막는 대비책으로 둔다
 _NEG_PREFIX = ("un", "in", "im", "ir", "il", "dis", "non", "mis")
 _PERSONS = [{"i", "me", "my", "mine"}, {"we", "us", "our", "ours"}, {"you", "your", "yours"}, {"he", "him", "his"},
             {"she", "her", "hers"}, {"they", "them", "their", "theirs"}, {"it", "its", "it's"}]
@@ -202,7 +204,9 @@ def _safe_one(old: list[str], new: list[str], at_end: bool, prev: str | None) ->
 
 def _upper_ok(ow: list[str], cw: list[str], i: int, j: int) -> bool:
     """대문자로 올린 것을 살릴지: 문장 첫 말, I, 약어(AI, USA), 흔한 낱말이 아닌 이름(korea, eunchae)만.
-    58k 선생님 첨삭에는 문장 중간의 흔한 말을 올린 것이 꽤 있었다 ("with The motion", "And If", "And Skilled")"""
+    문장 경계를 되돌린 자리에 대문자만 남는 것을 막는다 ("voting rights My opponent", "Because It touched").
+    2026-12-21 모델 출력에서 되돌린 문장 1,313개 중 98개에 영향: 절반쯤은 이런 것이고, 나머지는 제목·이름의
+    맞는 대문자를 잃는다 ("Steal the Show", "Western")"""
     w = cw[j]
     return i == 0 or ow[i - 1] in _SENT_END or w == "I" or w[:2] in ("I'", "I’") or \
         len(w) > 1 and w.isupper() or w.lower() not in COMMON_WORDS or \

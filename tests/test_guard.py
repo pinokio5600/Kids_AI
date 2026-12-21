@@ -190,7 +190,7 @@ class Revert(unittest.TestCase):
 
     def test_reverted_sentence_keeps_case_fixes(self):
         # 되돌린 문장에서도 대소문자 교정은 남는다 (Ai -> AI, Dangerous -> dangerous). 원문 글자로 돌리는 규칙은
-        # 58k에서 잃는 교정이 더 많아 넣지 않았다 (2026-12-14)
+        # 맞는 교정을 많이 잃어서 넣지 않았다
         out = self.check("Ai pets are better than real pets.", "AI pets are not better than real pets.", "negation")
         self.assertEqual(out, "AI pets are better than real pets.")
         out = self.check("Second, Dangerous jobs are good.", "Second, dangerous jobs are not good.", "negation")
@@ -255,7 +255,7 @@ class QuoteAndSpacing(unittest.TestCase):
         self.assertEqual(out, "a Nobel Prize-centered culture.")
         out, _ = guard("He said `hello` to me.", "He said hello to me.")
         self.assertEqual(out, "He said `hello` to me.")
-        # 마침표에 붙인 여는 따옴표 `` 는 따옴표 (58k 선생님 첨삭)
+        # 마침표에 붙인 여는 따옴표 `` 는 따옴표 (아이 원문)
         out, _ = guard('I affirm the motion.``South Korea should not."', 'I affirm the motion. "South Korea should not."')
         self.assertIn("``", out)
 
