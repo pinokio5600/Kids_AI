@@ -182,6 +182,8 @@ MAX_SUGGESTIONS = {"low": 2, "mid": 3, "high": 4}
 #   평가셋 1,200편: 제안 0개 글 42 -> 5, 막연한 제안 282 -> 236, 2~3학년 평균 제안 1.42 -> 1.86.
 #   개발용 300편 가린 비교 19 : 2 (같음 39). 따라 쓸 다음 단계 예시를 넣은 판은
 #   "Use a new word you learned." 를 51번 베껴 버림.
+#   2026-12-21 "pick one part" -> "pick at least one part": 잘 쓴 글에서 모델이 한 부분만 쓰고 멈췄다.
+#   2~3학년 79편: 제안이 1개인 글 10 -> 2, 제안 내용은 나빠지지 않음.
 _LEVEL_RULES = {
     "low": """Grade-level rules (these override the number and length of items above):
 - This student is a young beginner who is learning English as a foreign language (U.S. grade 2-3 level).
@@ -190,7 +192,7 @@ _LEVEL_RULES = {
   (e.g., start with "Add", "Write", "Tell", "Use"). Do not use words like "specifically", "describe", "explain why".
 - Only basic skills: write full sentences, give a reason with "because", add one more sentence about a reason,
   give a simple example, end with a sentence that says your opinion again.
-- If the essay already does all of these, pick one part of THIS essay (a reason, an example, a feeling)
+- If the essay already does all of these, pick at least one part of THIS essay (a reason, an example, a feeling)
   and tell how to make it better. Name that part.
 - Do not ask about the other side's opinion or about paragraphs.""",
     "mid": """Grade-level rules (these override the number and length of items above):
