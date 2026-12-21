@@ -107,6 +107,26 @@ class ExampleAndRealFilter(unittest.TestCase):
     def test_generic_example_dropped(self):
         self.assertFalse(self.kept("Add more examples to support your ideas."))
 
+    def test_grammar_habit_not_taken_for_conclusion_or_transition(self):
+        # 문장 일부만 보고 결론·연결어 제안으로 잘못 지웠다 (2026-12-21 배치)
+        essay = ("I like dogs. First, they are fun. For example, my dog plays with me. Also, they are kind. "
+                 "Therefore, I like dogs. In conclusion, dogs are good.")
+        run = lambda s: filter_suggestions(essay, [s], essay)[0]
+        for s in ["Practice using -s at the end of words.", "Put a period at the end of each sentence.",
+                  "Practice using prepositions correctly to connect your ideas more smoothly."]:
+            self.assertEqual(run(s), [s])
+        for s in ["Say your opinion at the end of your essay.", "Write your opinion at the end.",
+                  "Try to connect your ideas more smoothly.", "Use more connecting words to join your sentences."]:
+            self.assertEqual(run(s), [], s)
+
+    def test_more_about_existing_example_kept(self):
+        # 이미 있는 예시를 더 쓰라는 제안은 남긴다 (2026-12-21 배치)
+        for s in ["Add more about the math homework example.", "Add a feeling about homework to your example.",
+                  "Use more words to talk about the president example."]:
+            self.assertTrue(self.kept(s), s)
+        self.assertFalse(self.kept("Add another example to your essay."))
+        self.assertFalse(self.kept("Give your reader more examples."))
+
     def test_real_as_topic_word_kept(self):
         essay = "I think real pets are better than AI pets.\nReal pets love us.\nSo real pets are better."
         self.assertTrue(filter_suggestions(essay, ["Tell why real pets give more happiness."], essay)[0])

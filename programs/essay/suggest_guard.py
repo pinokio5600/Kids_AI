@@ -40,8 +40,13 @@ _LOWER_START = re.compile(r"(?:\A|[.!?]\s*|\n\s*)[\"'(]?[a-z]")
 _LOWER_I = re.compile(r"(?<![\w'’])i(?![\w'’])")
 
 # 제안 종류
-_SUG_TRANSITION = re.compile(r"transition|linking words?|connecting words?|connect(?:ing)? (?:your|the) (?:ideas|sentences|paragraphs|reasons)", re.I)
+_SUG_TRANSITION = re.compile(r"transition|linking words?|connecting words?", re.I)
+# "connect your ideas"는 문법 제안에도 쓴다 ("Practice using prepositions correctly to connect your ideas", 2026-12-21)
+_SUG_CONNECT = re.compile(r"connect(?:ing)? (?:your|the) (?:ideas|sentences|paragraphs|reasons)", re.I)
 _SUG_EXAMPLE = re.compile(r"\b(?:add|give|include|use|provide|support\b.*\bwith)\b.*\bexamples?\b", re.I)
+# 글에 이미 있는 예시를 더 쓰라는 제안 ("Add more about the dog example", "Add a feeling to your example")은 새 예시를
+# 달라는 게 아니다 (2026-12-21: 이것까지 "이미 예시 있음"으로 지워 제안이 0~1개가 된 글이 있었다)
+_SUG_THAT_EXAMPLE = re.compile(r"\b(?:the|your|this|that)\s+(?:(?!(?:an?|another|more|some|new)\b)[\w'’-]+\s+){0,3}examples?\b", re.I)
 _SUG_EXAMPLE_DEEPER = re.compile(r"\bexplain\b|\bdepth\b|\bdetail|\bmore specific|\bdevelop|\bpersonal\b", re.I)
 # 이미 예시가 있는 글에서 지우는 것은 어느 이유인지 짚지 않은 막연한 예시 제안만 ("Add more examples to support your ideas").
 # Gemma는 "Add an example for your reason about trust"처럼 예시가 없는 이유를 짚는데, 글 어딘가에 For example /
@@ -53,7 +58,9 @@ clearer with for of about the it them this that these those help show how why ca
 argument arguments body paragraph paragraphs sentence sentences part parts main just also least real life
 everyday simple own story""".split())
 _SUG_CONCLUSION = re.compile(r"\b(?:add|write|include|make|end|finish)\b.*\bconclu(?:sion|ding)\b|\brestate\b|\bsumm(?:ary|arize)\b.*\bend\b|"
-                             r"\b(?:opinion|idea)\b.*\bagain\b|\bat the (?:very )?end\b", re.I)  # 낮은 레벨: "says your opinion again at the end"
+                             r"\b(?:opinion|idea)\b.*\bagain\b|\bat the (?:very )?end\b"
+                             # 낱말·문장 끝은 글의 끝이 아니다 ("Practice using -s at the end of words", 2026-12-21)
+                             r"(?!\s+of\s+(?:\w+\s+){0,2}(?:words?|nouns?|verbs?|sentences?|lines?)\b)", re.I)  # 낮은 레벨: "says your opinion again at the end"
 # 있는 결론을 낫게 하라는 제안은 남긴다: "... instead of just repeating", "Clarify the conclusion by explaining ..."
 _SUG_CONCLUSION_BETTER = re.compile(r"instead of|\bexpand|\bstronger|\bclarify", re.I)
 # "explain"은 있는 결론을 고치라는 뜻일 때만 남긴다. "Add a concluding sentence that explains ..."는 결론을 새로 넣으라는 것
@@ -280,12 +287,13 @@ def filter_suggestions(essay: str, suggestions: list[str],
         if _SUG_SINGLE_FIX.search(s) and not _SUG_RULE.search(s):
             dropped.append((s, "단어 하나 고치기 (빨간 글씨와 겹침)"))
             continue
-        if _SUG_TRANSITION.search(s):
+        if _SUG_TRANSITION.search(s) or _SUG_CONNECT.search(s) and not _SUG_GRAMMAR.search(s):
             if len(facts["transitions"]) >= MIN_TRANSITIONS:
                 dropped.append((s, f"이미 연결어 {len(facts['transitions'])}개 사용"))
                 continue
             s = _HOWEVER_EXAMPLE.sub("", s)
-        if _SUG_EXAMPLE.search(s) and not _SUG_EXAMPLE_DEEPER.search(s) and facts["has_example"] and \
+        if _SUG_EXAMPLE.search(s) and not _SUG_EXAMPLE_DEEPER.search(s) and not _SUG_THAT_EXAMPLE.search(s) and \
+                facts["has_example"] and \
                 not _names_essay_part(s, essay):
             dropped.append((s, "이미 예시 있음"))
             continue
