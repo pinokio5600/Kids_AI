@@ -48,7 +48,7 @@ def details_html(d: dict | None) -> str:
         parts.append("<h4>1차 첨삭에서 안전장치가 막은 수정</h4><table><tr><th>이유</th><th>원문</th>"
                      f"<th>모델이 고치려던 문장 (적용 안 됨)</th></tr>{rows}</table>")
     if d["retried"]:
-        rej = {"reordered": " - 내용어 순서 바뀜", "new_person": " - 새 주어"}
+        rej = {"reordered": " - 내용어 순서 바뀜", "new_person": " - 새 주어", "new_meaning": " - 1차 첨삭에도 없던 새 낱말"}
         rows = "".join(f"<tr><td>{'살림' if x['kept'] else '버림 (원문 유지)'}{rej.get(x.get('rejected'), '')}</td>"
                        f"<td>{e(x['original'])}</td>"
                        f"<td>{e(x['retry'])}</td></tr>" for x in d["retried"])

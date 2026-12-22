@@ -59,7 +59,7 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
                          ) -> tuple[str, list[RevertedEdit], list[dict]]:
     """문장째 되돌린 문장만 한 번의 호출로 다시 고친 뒤 안전장치를 다시 거친다.
     실패하거나 답 개수가 안 맞으면 처음 결과 그대로"""
-    targets = []
+    targets, firsts = [], []
     for e in reverted:
         o = e.original.strip()
         # 되돌린 문장에도 대소문자 교정은 남아 있어서("because" -> "Because") 대소문자를 무시하고 찾는다.
@@ -69,6 +69,7 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
         if set(e.reason.split(", ")) & set(SENTENCE_RULES) and any(ch.isalpha() and ch.isascii() for ch in o) \
                 and o.count("[") == o.count("]") and m and m.group() not in targets:
             targets.append(m.group())
+            firsts.append(e.corrected)
     if not targets:
         return corrected, reverted, []
     payload = {
@@ -87,8 +88,10 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
         return corrected, reverted, []
     new = corrected
     attempts = [f.strip() for f in fixed]
-    # 재첨삭만 따로 보는 검사 (programs/essay/salvage.py retry_problem): 내용어 순서가 바뀌거나 새 사람 주어를 넣으면 버린다
-    problems = [None if not f or _shouted(o, f) else retry_problem(o, f) for o, f in zip(targets, attempts)]
+    # 재첨삭만 따로 보는 검사 (programs/essay/salvage.py retry_problem): 내용어 순서가 바뀌거나 새 사람 주어를 넣거나
+    # 원문에도 1차 첨삭에도 없던 내용어를 넣으면 버린다
+    problems = [None if not f or _shouted(o, f) else retry_problem(o, f, fa)
+                for o, f, fa in zip(targets, attempts, firsts)]
     fixed = [f if f and not _shouted(o, f) and not p else o for o, f, p in zip(targets, attempts, problems)]
     for o, f in zip(targets, fixed):
         if f != o:

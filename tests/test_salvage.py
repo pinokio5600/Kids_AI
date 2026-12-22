@@ -31,6 +31,19 @@ class RetryProblem(unittest.TestCase):
     def test_plain_fix_is_fine(self):
         self.assertIsNone(retry_problem("She have two cat and it are cute.", "She has two cats and they are cute."))
 
+    def test_word_in_neither_original_nor_first_pass(self):
+        # 1차 첨삭은 뜻을 잡았는데 막혔고, 재첨삭이 문맥 없이 다른 내용어를 넣어 뜻이 바뀜 (2026-12-22)
+        o = "Robots makes workers in fire."
+        first = "Robots make workers lose their jobs."
+        self.assertEqual(retry_problem(o, "Robots set workers on fire.", first), "new_meaning")
+        # 1차 첨삭에 있던 말이나 원문 낱말의 꼴 변화는 괜찮다
+        self.assertIsNone(retry_problem(o, "Robots make workers lose jobs.", first))
+        self.assertIsNone(retry_problem("Her baby is cute and I'm not wan to leave.",
+                                        "Her babies are cute and I don't want to leave.",
+                                        "Her baby is cute and I don't want to leave."))
+        # first를 안 주면 예전처럼 이 검사를 하지 않는다
+        self.assertIsNone(retry_problem(o, "Robots set workers on fire."))
+
 
 class Salvage(unittest.TestCase):
     def same(self, original, attempt):

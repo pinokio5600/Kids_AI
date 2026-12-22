@@ -7,6 +7,13 @@
      drinking and electricity for eating"
    - 원문에 없던 사람 주어를 넣음: "because do not need food or water" -> "because we do not need ..." (주어는 AI 펫,
      12-14 id 10703789). I(Ii, l 고치기)와 it("that it is not cute")은 보지 않는다
+   - 원문에도 1차 첨삭에도 없던 내용어를 넣음 (2026-12-22): 1차 첨삭은 글 전체를 보고 뜻을 맞게 잡았는데 말을 덧붙여
+     막힌 경우가 많다. 재첨삭이 거기서 벗어난 새 낱말을 넣으면 뜻을 다르게 짐작한 것이다
+     ("ai makes people in fire": 1차 "making people lose their jobs" -> 재첨삭 "AI sets people on fire",
+     12-22 id 10753700. "a try that AI cheat is increase" -> "the risk that AI will cheat ...").
+     기능어처럼 쓰는 말(축약형, like, able, -self)과 -y/-ies 복수형은 새 낱말로 보지 않는다.
+     12-04~12-22 배치 재첨삭 145문장을 지금 모델로 다시 돌려 가린 비교: 받은 97문장 중 이 규칙에 걸린 것은
+     위 둘(둘 다 뜻이 바뀜)뿐. 모든 새 내용어를 막으면 맞는 교정(cpyce -> spicy, proof -> prove)을 13개 잃었다
    걸리면 재첨삭을 버리고 원문을 둔다 (아래 되살리기는 한다). 아이가 같은 사람(their 등)을 이미 쓴 문장은 보지 않는다.
 
 2) 되살리기 (salvage): 안전장치가 문장째 되돌리면 그 문장의 맞는 작은 교정("centerd -> centered", "it have ->
@@ -70,8 +77,37 @@ def new_person(original: str, fixed: str) -> list[str]:
     return sorted({w for w in fw if w in _PERSON and w not in o and not any(w in g for g in used)})
 
 
-def retry_problem(original: str, fixed: str) -> str | None:
-    """재첨삭을 버릴 이유 (없으면 None)"""
+# 재첨삭 새 낱말 검사에서 기능어로 보는 말 (일반 영어 문법: "sounds like", "be able to", "immersed herself")
+_RETRY_FUNCTION = {"like", "able", "myself", "yourself", "himself", "herself", "itself", "ourselves", "yourselves",
+                   "themselves"}
+
+
+def _retry_content(s: str) -> list[str]:
+    out = []
+    for w in _words(s):
+        w = w.replace("’", "'")
+        if "'" in w:
+            if not w.endswith("'s"):
+                continue  # 축약형 (I'm, can't, doesn't)
+            w = w[:-2]  # 소유격은 이름씨만 본다
+        if w not in _FUNCTION and w not in _PERSON and w not in _RETRY_FUNCTION and len(w) > 2:
+            out.append(w)
+    return out
+
+
+def _same_word(a: str, b: str) -> bool:
+    """철자·꼴이 비슷한 말, -y/-ies 복수형 (baby -> babies)"""
+    return _like(a, b) or any(x.endswith("ies") and x[:-3] + "y" == y for x, y in ((a, b), (b, a)))
+
+
+def new_meaning(original: str, fixed: str, first: str) -> list[str]:
+    """재첨삭이 원문에도 1차 첨삭에도 없던 내용어를 넣었으면 그 말들"""
+    ref = _retry_content(original) + _retry_content(first)
+    return [w for w in _retry_content(fixed) if not any(_same_word(w, x) for x in ref)]
+
+
+def retry_problem(original: str, fixed: str, first: str | None = None) -> str | None:
+    """재첨삭을 버릴 이유 (없으면 None). first: 같은 문장의 1차 첨삭 (안전장치가 되돌린 것)"""
     # 한글을 지운 재첨삭 (2026-12-15 배치 "l like to eat 마라탕" -> "I like to eat maratang."): 어차피 안전장치가
     # 한글 규칙으로 되돌리는데, 그때 같은 덩어리로 묶인 옆 줄의 재첨삭("cpyce" -> "spicy")까지 같이 되돌려졌다.
     # 미리 버리면 옆 줄 교정은 남는다
@@ -81,6 +117,8 @@ def retry_problem(original: str, fixed: str) -> str | None:
         return "reordered"
     if new_person(original, fixed):
         return "new_person"
+    if first is not None and new_meaning(original, fixed, first):
+        return "new_meaning"
     return None
 
 
