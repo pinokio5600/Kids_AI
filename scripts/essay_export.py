@@ -29,7 +29,7 @@ from programs.essay import details, store  # noqa: E402
 
 # 안전장치 이유 (programs/essay/guard.py)
 REASONS = {"negation": "주장 뒤집힘", "added_words": "내용 덧붙임", "deleted_words": "내용 삭제", "quote": "따옴표",
-           "name": "이름", "korean": "한글 문장", "korean_word": "한글 단어"}
+           "name": "이름", "korean": "한글 문장", "korean_word": "한글 단어", "number": "숫자 바뀜"}
 
 
 def _reasons(s: str) -> str:

@@ -219,6 +219,14 @@ class Revert(unittest.TestCase):
         self.check("We met Tom at the park yesterday.", "We met Tomorrow at the park yesterday.", "name")
         self.check("She came when French was in danger.", "She came when Germany was in danger.", "name")
 
+    def test_number_changed(self):
+        # 수가 사라지거나 바뀌면 문장째 되돌린다 (2026-12-22 배치 "three Nobel Prizes" -> "a Nobel Prize")
+        self.check("The singer won three big awards in her life.", "The singer won a big award in her life.", "number")
+        self.check("It costs less tan 50,000 won at home.", "It costs less than 5,000 won at home.", "number")
+        self.check("The tower was built in 1912 by workers.", "The tower was built in 1921 by workers.", "number")
+        self.check("With that, I have given three arguments.", "With that, I have given my arguments.", "number")
+        self.check("We went there on May 5.", "We went there on May 6.", "number")
+
     def test_swap_with_then(self):
         # than을 then으로 쓴 비교도 맞바꾸면 걸린다
         self.check("So AI pets are better then real pets.", "So real pets are better than AI pets.", "negation")
@@ -563,6 +571,26 @@ class Pass(unittest.TestCase):
                      ("In the end, I Think QnA sistem is good.", "In the end, I think a Q&A system is good."),
                      ("She came when French was in danger.", "She came when France was in danger."),
                      ("He played in the Spain league for years.", "He played in the Spanish league for years.")]:
+            self.check(o, c)
+
+    def test_number_same_value_passes(self):
+        # 같은 수를 다르게 쓴 것, one -> a, 수 낱말 오타, 반 이름, 양식 칸 번호, 번호만 있는 줄 (2026-12-23 모델 출력 확인)
+        for o, c in [("I have 5 dogs and 3 cats.", "I have five dogs and three cats."),
+                     ("He makes 3000 dollors per month.", "He makes 3,000 dollars per month."),
+                     ("There were fourty seven people.", "There were forty-seven people."),
+                     ("It was built in the 19 century.", "It was built in the 19th century."),
+                     ("It is on December twenty fifth.", "It is on December 25th."),
+                     ("More than ten millions of people.", "More than ten million people."),
+                     ("I went there on 12. 27 with mom.", "I went there on December 27 with mom."),
+                     ("I have one dog.", "I have a dog."),
+                     ("May be everyone wants it.", "Maybe everyone wants it."),
+                     ("However, they failed to five good reasons.", "However, they failed to give good reasons."),
+                     ("Why don't you watch animal farm two", "Why don't you watch Animal Farm too?"),
+                     ("Hello I am Jisu in Garam 2 M.", "Hello, I am Jisu in Garam 2M."),
+                     ("The two teams had good ideas.", "Both teams had good ideas."),
+                     ("Let me say that&lt;&lt;4.", "Let me say that."),
+                     ("2025‘s Person of the Year is AI.", "2025's Person of the Year is AI."),
+                     ("Alth0ugh it is hard, we try.", "Although it is hard, we try.")]:
             self.check(o, c)
 
     def test_wrapped_line_fixes_kept(self):

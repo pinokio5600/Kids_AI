@@ -25,6 +25,9 @@
       "The government side said X.", "We have told you that X.")에 "is/are important"만 붙인 것은 통과 (사용자 결정)
   - added_words(중복): 원문 문장에 한 번 있던 3단어 이상 구절을 다시 넣어 두 번이 됨
       ("To remain scientific development, we should ... Prize to remain scientific development.")
+  - number: 원문 문장의 수(3, 3,000, three, twenty-five, two hundred)가 첨삭 문장에서 사라지거나 다른 수로 바뀜
+      ("received three Nobel Prizes" -> "received a Nobel Prize", 2026-12-22 배치). 숫자 <-> 낱말(5 -> five)은 통과.
+      one은 보지 않는다 (one -> a, no one, one of는 수가 아니다). 서수(1st, second)도 보지 않는다
   - korean: 원문의 한글 문장(괄호 속 한글 번역 등, 한글 어절 3개 이상)을 지우거나 바꿈.
       2026-11-30 사용자 결정: 한글은 아이가 쓴 그대로 둔다.
       (2026-11-30 배치: 한글 번역을 지우고 그 뜻을 영어 문장에 옮기다 주장이 뒤집힌 글이 있었다)
@@ -46,6 +49,7 @@ negation의 좋다/나쁘다 순서는 danger/dangers와 dangerous를 같은 말
 되돌린 내용은 reverted 목록으로 돌려줘서 선생님이 확인할 수 있게 한다.
 """
 import re
+from collections import Counter
 from difflib import SequenceMatcher, get_close_matches
 from pathlib import Path
 
@@ -75,7 +79,7 @@ _SENT_END = {".", "!", "?"}
 class RevertedEdit(BaseModel):
     original: str   # 원문 문장
     corrected: str  # 모델이 고치려던 문장 (적용 안 됨)
-    reason: str     # negation, added_words, deleted_words, quote, name, korean, korean_word (여러 개면 쉼표로)
+    reason: str     # negation, added_words, deleted_words, quote, name, number, korean, korean_word (여러 개면 쉼표로)
 
 
 def _tokens(text: str) -> list[tuple[str, int]]:
@@ -399,7 +403,7 @@ def _sentence_ids(toks: list[tuple[str, int]], text: str) -> list[int]:
 
 _QUOTES = set("\"'“”‘’`´")
 # name도 문장째: 모델이 "지우기 + 넣기" 두 덩어리로 바꾼 경우 하나만 되돌리면 글이 중복된다
-SENTENCE_RULES = ("negation", "added_words", "deleted_words", "name", "korean")
+SENTENCE_RULES = ("negation", "added_words", "deleted_words", "name", "korean", "number")
 MAX_ADDED = 1    # 문장에 없던 내용어 2개 이상 덧붙이면 되돌림 ("the difference was clear")
 MAX_DELETED = 2  # 문장에서 내용어 3개 이상 사라지면 되돌림
 KOREAN_SENTENCE = 3  # 한 수정에서 한글 어절이 이만큼 사라지면 한글 문장으로 보고 문장째 되돌림
@@ -411,6 +415,98 @@ not no also there here what which who whom whose how why where very too just mor
 all each other another one ones such own same up out over""".split()) | {"cannot"}  # "can not" -> "cannot"
 DEBATE_TERMS = {"poi"}  # 대문자로 쓰면 고치지 않는 디베이트 용어 (흔한 단어 목록에 있어 이름 규칙이 못 지키는 것만)
 NUMBER_WORDS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten".split())}
+# 수 낱말 (number 규칙). 어느 주제에나 같은 영어 수 낱말
+_UNITS = {w: n for n, w in enumerate("""zero one two three four five six seven eight nine ten eleven twelve thirteen
+fourteen fifteen sixteen seventeen eighteen nineteen""".split())}
+_TENS = {w: 10 * n for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+# 서수도 같은 수로 센다 ("19 century" -> "19th century", "twenty fifth" -> "25th", "3." -> "Third,")
+_ORD = {w: n for n, w in enumerate("""zeroth first second third fourth fifth sixth seventh eighth ninth tenth eleventh
+twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth""".split())}
+_ORD |= {w + "ly": n for w, n in _ORD.items()}  # firstly, secondly
+_ORD |= {w: 10 * n for n, w in enumerate("twentieth thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth"
+                                          .split(), 2)}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9}
+_SCALES |= {w + "s": n for w, n in _SCALES.items()}  # "ten millions of people" -> "ten million people"
+# 대문자로 쓴 달 이름은 그 달 숫자로 센다 ("on 12. 27" -> "on December 27"). may는 옆이 숫자일 때만 ("May be" = maybe)
+_MONTHS = {m: n for n, ms in enumerate("""jan,january feb,february mar,march apr,april may jun,june jul,july
+aug,august sep,sept,september oct,october nov,november dec,december""".split(), 1) for m in ms.split(",")}
+_DIGIT = re.compile(r"(\d+)(?:st|nd|rd|th|s)?")  # 19th, 1990s
+
+
+_NUM_TYPOS = {"fourty": "forty", "fourtieth": "fortieth", "ninty": "ninety"}  # 흔한 수 낱말 철자 실수
+
+
+def _num_word(lw: str) -> str | None:
+    """수 낱말. 철자 비슷한 말로 넓히면 Threfore(three), thier(third), reight(eight)가 걸려서 흔한 실수만 본다"""
+    lw = _NUM_TYPOS.get(lw, lw)
+    return lw if lw in _UNITS or lw in _TENS or lw in _ORD else None
+
+
+def _numbers(words: list[str], glued: bool = False) -> list[str]:
+    """낱말들 속 수의 값: 숫자 (3,000 / 3000 / 3.5 / 19th / 1990s), 수 낱말 (three, twenty-five, two hundred,
+    a hundred, ten millions, fourty), 서수 낱말 (third, twenty fifth, secondly), 대문자 달 이름 (December = 12).
+    글자에 붙은 숫자(Alth0ugh, Because6it, 3lesons)는 오타가 많아 뺀다 (glued: 첨삭 쪽은 센다, "2 M" -> "2M").
+    과제 양식 칸 번호 "<<2"도 뺀다. 1은 뺀다 (one -> a, no one, one of, first)"""
+    out: list[int | float] = []
+    run = None  # 이어지는 수 낱말: [앞 큰 단위까지 합, 지금 덩어리]
+
+    def end():
+        nonlocal run
+        if run is not None:
+            out.append(run[0] + run[1])
+            run = None
+
+    def digit(t):
+        return bool(_DIGIT.fullmatch(t))
+    k = 0
+    while k < len(words):
+        lw = re.sub(r"['’`´]s$", "", words[k].lower())  # 소유격 2025's
+        nxt = words[k + 1].lower() if k + 1 < len(words) else ""
+        nw = _num_word(lw)
+        if nw in _UNITS or nw in _TENS or nw in _ORD:
+            if run is None:
+                run = [0, 0]
+            elif run[1] % 100 and (nw in _TENS or run[1] % 10):  # "three four"는 수 두 개
+                end()
+                run = [0, 0]
+            run[1] += _UNITS.get(nw, 0) + _TENS.get(nw, 0) + _ORD.get(nw, 0)
+            if nw in _ORD:
+                end()  # 서수는 끝 말 (twenty fifth)
+        elif lw in _SCALES:
+            if run is None:
+                run = [0, 1]  # "a hundred", "hundred"
+            if lw.startswith("hundred"):
+                run[1] *= 100
+            else:
+                run[0] += run[1] * _SCALES[lw]
+                run[1] = 0
+        elif lw in ("-", "and") and run is not None and _num_word(nxt):
+            pass  # twenty-five, two hundred and five
+        else:
+            end()
+            if words[k][:1].isupper() and lw in _MONTHS and \
+                    (lw != "may" or digit(nxt) or k > 0 and digit(words[k - 1].lower())):
+                out.append(_MONTHS[lw])
+            elif re.fullmatch(r"\d+", lw) and k > 0 and (words[k - 1] == "<" or words[k - 1] == ";" and k > 1
+                                                          and words[k - 2].lower() == "lt"):
+                pass  # 양식 칸 번호 "<<2", "&lt;&lt;2"
+            elif re.fullmatch(r"\d+", lw):
+                num = lw
+                while k + 2 < len(words) and words[k + 1] == "," and re.fullmatch(r"\d{3}", words[k + 2]):
+                    num += words[k + 2]
+                    k += 2
+                if k + 2 < len(words) and words[k + 1] == "." and re.fullmatch(r"\d+", words[k + 2]):
+                    out.append(float(num + "." + words[k + 2]))
+                    k += 2
+                else:
+                    out.append(int(num))
+            elif digit(lw):
+                out.append(int(_DIGIT.fullmatch(lw).group(1)))
+            elif glued:
+                out += [int(x) for x in re.findall(r"\d+", lw)]
+        k += 1
+    end()
+    return [str(x) for x in out if x != 1]
 
 
 _COMMON = {w for w in (Path(__file__).with_name("common_words.txt").read_text(encoding="utf-8").split())
@@ -854,6 +950,30 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for s in set(delta) | set(delta_ex):
         if delta.get(s, 0) != 0 or delta_ex.get(s, 0) != 0:
             why_by_sent.setdefault(s, set()).add("negation")
+    # 수가 사라지거나 바뀜 (2026-12-22 배치 "received three Nobel Prizes" -> "a Nobel Prize"). 문장을 합치거나 나누며
+    # 옆 문장으로 옮겨 간 수는 통과 (옆 문장 첨삭에 원문보다 늘어난 수)
+    # 통과: 같은 숫자를 다시 끊어 씀 ("105,846,000"), two -> both,
+    # 수 낱말을 철자 비슷한 말로 잘못 쓴 것 고치기 ("failed to five" -> "give", "Animal Farm two" -> "too")
+    for s in set(owner):
+        o_s, c_s = o_sent.get(s, []), c_seq.get(s, [])
+        if sum(w[:1].isalnum() for w in o_s) <= 1:
+            continue  # 번호만 있는 줄 ("2.")
+        grown = Counter(w.lower() for w in c_s) - Counter(w.lower() for w in o_s)
+        o_s = [w for w in o_s if not (_num_word(w.lower()) and
+                                      any(_close(w.lower(), x) and not _num_word(x) for x in grown))]
+        c_nums = _numbers(c_s, glued=True)
+        lost = Counter(_numbers(o_s)) - Counter(c_nums)
+        if lost:
+            near_c = Counter(_numbers(c_seq.get(s - 1, []) + c_seq.get(s + 1, []), glued=True))
+            near_o = Counter(_numbers(o_sent.get(s - 1, []) + o_sent.get(s + 1, [])))
+            lost -= near_c - near_o
+        if lost:
+            lost -= Counter({"2": grown.get("both", 0)})
+            new_nums = set(c_nums) - set(_numbers(o_s))
+            lost = Counter({v: n for v, n in lost.items()
+                            if not ((len(v) >= 3 or v == "0") and any(v in x for x in new_nums))})
+        if lost:
+            why_by_sent.setdefault(s, set()).add("number")
     # 부정어가 다른 말로 옮겨 감 (2026-12-09 배치 id 10694136): 개수는 같은데
     # "no one who birth no have ability" -> "no one who is not born has the ability".
     # 재첨삭 지시(부정어를 넣거나 빼지 마라)를 지키려고 개수만 맞춰 엉뚱한 자리에 not을 넣었다.
@@ -1207,7 +1327,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
                 js += list(range(j1, j2))
         model_s = corrected[c[min(js)][1]:c[max(js)][1] + len(c[max(js)][0])] if js else ""
         why = set().union(*(why_by_sent.get(t, set()) for t in unit))
-        reason = ", ".join(r for r in ("negation", "added_words", "deleted_words", "quote", "name", "korean", "korean_word")
-                          if r in why)
+        reason = ", ".join(r for r in ("negation", "added_words", "deleted_words", "quote", "name", "number", "korean",
+                                                  "korean_word") if r in why)
         edits.append(RevertedEdit(original=orig_s, corrected=model_s, reason=reason))
     return "".join(out), edits
