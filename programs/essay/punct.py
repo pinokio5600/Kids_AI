@@ -5,6 +5,8 @@
   - 따옴표 종류: 모델이 고친 자리에서 따옴표 종류만 바뀜 -> 원문 따옴표로 ("process." -> progress,' 를 progress,")
   - 겹친 따옴표: 원문에 없던 "" '' -> 하나로 ("progress.".  -> progress."")
   - 쉼표 뒤 대문자 접속어: ", But" ", So" ", Then" -> 소문자 (모델이 마침표를 쉼표로 바꾸고 대문자를 남김)
+  - 원문 마침표를 쉼표로 바꾼 자리 뒤 대문자: "first one. This" -> "first one, this" (2026-12-23 배치),
+    "For example. scientists" -> "For example, Scientists"(재첨삭 대문자)도 소문자로. 이름·약어·I는 그대로
   - 마침표 뒤 소문자: ". we might" -> ". We might" (약어 e.g. / Mr. / a.m. 뒤는 그대로)
   - 혼자 쓴 소문자 i -> I
   - 줄 끝에 넣은 관사: "people. The\nX-ray" -> "people.\nThe X-ray" (모델이 다음 줄 첫 말 앞에 넣을 것을 앞 줄 끝에 붙임)
@@ -13,7 +15,7 @@
 import re
 
 from programs.essay.align import opcodes
-from programs.essay.guard import _quote_tokens, _tokens
+from programs.essay.guard import COMMON_WORDS, _quote_tokens, _tokens
 
 _CONNECTIVES = {"But", "So", "Then", "And", "Because", "However", "Therefore", "Or", "Also", "Although", "Though"}
 _ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "st", "jr", "sr", "inc", "co", "a.m", "p.m", "no", "fig",
@@ -81,6 +83,27 @@ def _lower_connective_after_comma(corrected: str) -> str:
                   corrected)
 
 
+def _lower_after_new_comma(original: str, corrected: str) -> str:
+    """원문에서 마침표 바로 뒤에 있던 말이 첨삭에서 쉼표 바로 뒤에 대문자로 남았으면 소문자로.
+    흔한 낱말만 (이름·나라 이름은 흔한 낱말 목록에 없다), I와 약어(AI, TV)는 그대로.
+    우리 모델 첨삭 11,446편에서 바뀌는 문장 4개 중 3개는 맞고, 1개("Team Opposition")는 뒤 말 대문자 예외로 뺐다"""
+    o, c = _tokens(original), _tokens(corrected)
+    ow, cw = [t for t, _ in o], [t for t, _ in c]
+    at = []
+    for op, i1, i2, j1, j2 in opcodes([w.lower() for w in ow], [w.lower() for w in cw]):
+        if op != "equal":
+            continue
+        for i, j in zip(range(i1, i2), range(j1, j2)):
+            w = cw[j]
+            if i > 0 and j > 0 and ow[i - 1] == "." and cw[j - 1] == "," and w[:1].isupper() and w != "I" and \
+                    not (len(w) > 1 and w.isupper()) and w.lower() in COMMON_WORDS and \
+                    not (j + 1 < len(cw) and cw[j + 1][:1].isupper() and cw[j + 1] != "I"):
+                at.append(c[j][1])  # 뒤 말도 대문자면 이름·제목의 일부 ("Ladies and Gentlemen, Team Opposition")
+    for p in at:
+        corrected = corrected[:p] + corrected[p].lower() + corrected[p + 1:]
+    return corrected
+
+
 def _capitalize_after_period(corrected: str) -> str:
     out, pos = [], 0
     for m in re.finditer(r"([.!?])([ \t]+)([a-z][A-Za-z']*)", corrected):
@@ -124,6 +147,7 @@ def fix_punct(original: str, corrected: str) -> str:
     corrected = _doubled_quotes(original, corrected)
     corrected = _line_end_word(original, corrected)
     corrected = _lower_connective_after_comma(corrected)
+    corrected = _lower_after_new_comma(original, corrected)
     corrected = _capitalize_after_period(corrected)
     corrected = _lone_i(corrected)
     corrected = _space_before_punct(corrected)

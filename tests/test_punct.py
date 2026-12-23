@@ -41,6 +41,21 @@ class Capitals(unittest.TestCase):
                    "We can live without money, but we cannot live without air.")
         self.check("They cannot see anything, So they need help.", "They cannot see anything, so they need help.")
 
+    def test_period_made_comma(self):
+        # 원문 마침표를 쉼표로 바꾸고 뒤 대문자를 남김 (2026-12-23 배치), 재첨삭이 올린 대문자 (2026-12-22 배치)
+        self.check("He gets a lower score than the first one, This is very strange.",
+                   "He gets a lower score than the first one, this is very strange.",
+                   "He gets a lower score than the first one. This is very strange.")
+        self.check("For example, Scientists work hard.", "For example, scientists work hard.",
+                   "For example. scientists work hard.")
+        # 이름·I·약어, 원문에 마침표가 없던 쉼표는 그대로
+        for o, c in [("We went there. Korea is big.", "We went there, Korea is big."),
+                     ("We went there. I like it.", "We went there, I like it."),
+                     ("We went there. AI is smart.", "We went there, AI is smart."),
+                     ("I like the song Steal the show.", "I like the song, Steal The Show."),
+                     ("Ladies and Gentlemen. Team Opposition believes.", "Ladies and Gentlemen, Team Opposition believes.")]:
+            self.check(c, c, o)
+
     def test_name_after_comma_kept(self):
         self.check("I visited Seoul, Paris and Rome.", "I visited Seoul, Paris and Rome.")
 

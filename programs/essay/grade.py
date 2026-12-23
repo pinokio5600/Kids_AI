@@ -14,7 +14,7 @@ from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, Si
                                    build_suggestion_messages, suggestion_band)
 from programs.essay.punct import fix_punct
 from programs.essay.render import render
-from programs.essay.salvage import retry_problem, salvage_reverted
+from programs.essay.salvage import keep_start_case, retry_problem, salvage_reverted
 from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
 from programs.essay.stance import lexical_conflict, restated_motion, written_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
@@ -59,7 +59,7 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
                          ) -> tuple[str, list[RevertedEdit], list[dict]]:
     """문장째 되돌린 문장만 한 번의 호출로 다시 고친 뒤 안전장치를 다시 거친다.
     실패하거나 답 개수가 안 맞으면 처음 결과 그대로"""
-    targets, firsts = [], []
+    targets, firsts, origs = [], [], []
     for e in reverted:
         o = e.original.strip()
         # 되돌린 문장에도 대소문자 교정은 남아 있어서("because" -> "Because") 대소문자를 무시하고 찾는다.
@@ -70,6 +70,7 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
                 and o.count("[") == o.count("]") and m and m.group() not in targets:
             targets.append(m.group())
             firsts.append(e.corrected)
+            origs.append(o)
     if not targets:
         return corrected, reverted, []
     payload = {
@@ -93,9 +94,13 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
     problems = [None if not f or _shouted(o, f) else retry_problem(o, f, fa)
                 for o, f, fa in zip(targets, attempts, firsts)]
     fixed = [f if f and not _shouted(o, f) and not p else o for o, f, p in zip(targets, attempts, problems)]
-    for o, f in zip(targets, fixed):
+    for o, f, og in zip(targets, fixed, origs):
         if f != o:
-            new = new.replace(o, f, 1)
+            k = new.find(o)
+            if k < 0:
+                continue
+            # 문장만 보고 올린 첫 대문자는 글 속 앞이 문장 끝일 때만 (salvage.py keep_start_case)
+            new = new[:k] + keep_start_case(new[:k], og, f) + new[k + len(o):]
     new_corrected, new_reverted = guard(text, new)
     def norm(x):
         return " ".join(x.split()).lower()

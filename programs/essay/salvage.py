@@ -334,6 +334,37 @@ def _norm(x: str) -> str:
     return " ".join(x.split()).lower()
 
 
+# ---- 3) 되돌린 문장 자리에 넣는 문장의 첫 대문자 ----
+_WORD = re.compile(r"\s*([A-Za-z]+)")
+
+
+def keep_start_case(before: str, original: str, new: str) -> str:
+    """재첨삭·되살리기는 문장만 떼어 보고 첫 말을 대문자로 올린다. 글 속에서 그 앞이 문장 끝이 아니면
+    아이가 쓴 소문자로 둔다 (2026-12-22 배치: "For example. scientists" -> 앞 마침표는 쉼표로 고쳐졌는데
+    재첨삭의 "Scientists"가 남아 "For example, Scientists", 줄을 꺾어 쓴 "help people become\nand difficult times"
+    -> "become\nAnd"). before: 글에서 이 문장 앞 전부, original: 아이 원문 문장, new: 넣을 문장.
+    이름·약어(흔한 낱말이 아닌 말, AI)와 I는 그대로. 줄 첫머리는 윗줄이 문장 끝 부호 없이 5낱말 넘게 이어질 때만
+    (짧은 윗줄은 제목일 수 있다)"""
+    mo, mn = _WORD.match(original), _WORD.match(new)
+    if not mo or not mn:
+        return new
+    wo, wn = mo.group(1), mn.group(1)
+    if not wo[0].islower() or not wn[0].isupper() or wn == "I" or len(wn) > 1 and wn.isupper() or \
+            wn.lower() not in COMMON_WORDS or not (wn.lower() == wo.lower() or _close(wo, wn)):
+        return new
+    b = before.rstrip(" \t")
+    if not b:
+        return new  # 글 첫머리
+    if b.endswith("\n"):
+        line = b.rstrip().rsplit("\n", 1)[-1].strip()
+        if not line or not line[-1].isalnum() and line[-1] not in ",;" or len(line.split()) <= 5:
+            return new
+    elif not b[-1].isalnum() and b[-1] not in ",;":
+        return new  # 문장 끝 부호, 따옴표, 괄호, 쌍점 뒤
+    k = mn.start(1)
+    return new[:k] + new[k].lower() + new[k + 1:]
+
+
 def salvage_reverted(corrected: str, first_reverted: list, final_reverted: list, retried: list[dict]
                      ) -> tuple[str, list[dict]]:
     """원문으로 남은 문장마다 안전한 작은 교정만 살린다. 돌려주는 것: 첨삭본, 기록 [{original, attempt, salvaged}]"""
@@ -353,7 +384,7 @@ def salvage_reverted(corrected: str, first_reverted: list, final_reverted: list,
         m = re.search(r"\s+".join(map(re.escape, o.split())), corrected) if o else None
         if not m:
             continue  # 재첨삭으로 이미 고쳐졌거나 자리를 못 찾음
-        s = salvage(m.group(), attempt)
+        s = keep_start_case(corrected[:m.start()], o, salvage(m.group(), attempt))
         if s != m.group():
             corrected = corrected[:m.start()] + s + corrected[m.end():]
             log.append({"original": m.group(), "attempt": attempt, "salvaged": s})

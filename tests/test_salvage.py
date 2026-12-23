@@ -3,9 +3,13 @@
 실행 (저장소 루트에서): .venv/bin/python -m unittest discover tests
 예문은 실제 학생 글이 아니라 배치 검사에서 나온 경우를 재현하도록 만든 문장이다.
 """
+import asyncio
+import json
 import unittest
+from unittest import mock
 
-from programs.essay.salvage import retry_problem, salvage
+from programs.essay.guard import RevertedEdit
+from programs.essay.salvage import keep_start_case, retry_problem, salvage
 
 
 class RetryProblem(unittest.TestCase):
@@ -129,6 +133,38 @@ class Salvage(unittest.TestCase):
         self.assertEqual(salvage("I live in korea and use ai.", "I live in Korea and use AI."),
                          "I live in Korea and use AI.")
         self.assertEqual(salvage("He won the nobel prize.", "He won the Nobel Prize."), "He won the Nobel Prize.")
+
+
+
+class StartCase(unittest.TestCase):
+    """되돌린 문장 자리에 넣는 문장의 첫 대문자 (2026-12-22 배치)"""
+    def test_after_comma_or_wrapped_line(self):
+        self.assertEqual(keep_start_case("Also, for example, ", "dogs run fast.", "Dogs run fast."), "dogs run fast.")
+        self.assertEqual(keep_start_case("because school and friends help people become\n",
+                                         "and hard times can make us strong.", "And hard times can make us strong."),
+                         "and hard times can make us strong.")
+
+    def test_sentence_start_kept(self):
+        for before in ("", "It is fun. ", "It is fun.\n", "My Favorite Food\n", "I went to the zoo,\n\n", 'He said "go." ',
+                       "He said: "):
+            self.assertEqual(keep_start_case(before, "we saw lions.", "We saw lions."), "We saw lions.", before)
+
+    def test_names_and_i_kept(self):
+        self.assertEqual(keep_start_case("We went there, ", "korea is big.", "Korea is big."), "Korea is big.")
+        self.assertEqual(keep_start_case("We went there, ", "i like it.", "I like it."), "I like it.")
+        self.assertEqual(keep_start_case("We went there, ", "ai is smart.", "AI is smart."), "AI is smart.")
+
+    def test_retry_after_comma(self):
+        # 앞 문장의 "For example." -> "For example,"는 통과했고, 되돌린 다음 문장을 재첨삭이 대문자로 시작함
+        from programs.essay import grade
+        text = "It is fun.\nFor example. scientist work hard and they love sciense.\n"
+        first = "It is fun.\nFor example, scientist work hard and they love sciense.\n"
+        rev = [RevertedEdit(original="scientist work hard and they love sciense.",
+                            corrected="Scientists work very hard every day.", reason="added_words")]
+        reply = json.dumps({"sentences": ["Scientists work hard and they love science."]})
+        with mock.patch.object(grade, "ollama_chat", mock.AsyncMock(return_value=reply)):
+            out, _, log = asyncio.run(grade.retry_reverted(text, first, rev, "m"))
+        self.assertIn("For example, scientists work hard and they love science.", out)
 
 
 if __name__ == "__main__":
