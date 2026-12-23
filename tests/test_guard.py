@@ -212,6 +212,10 @@ class Revert(unittest.TestCase):
                    "Players in a competitive league will be sad.", "negation")
         self.check("Players in a competive league will be sad.",
                    "Players in a non-competitive league will be sad.", "negation")
+        # 띄어 쓴 게 맞는 not을 붙여 다른 낱말로 만들면 뜻이 바뀐다 (2026-12-23)
+        self.check("It is not worthy of praise.", "It is noteworthy praise.", "negation")
+        self.check("They are not in line with the rule.", "They are notion line with the rule.", "negation")
+        self.check("I disagre with the motion, pets are good.", "I agree with the motion, pets are good.", "negation")
 
     def test_name_still_kept(self):
         # 하이픈·나라 이름 예외가 다른 이름 바꾸기까지 통과시키지 않는다
@@ -562,6 +566,13 @@ class Pass(unittest.TestCase):
                      ("Players in the not competive league will be sad.", "Players in a non-competitive league will be sad."),
                      ("I don't think everything the nongovernmental does is right.",
                       "I don't think everything a non-governmental organization does is right.")]:
+            self.check(o, c)
+
+    def test_split_word_and_dis_typo_not_negation(self):
+        # 낱말을 쪼개 쓴 앞 조각 not, dis로 시작하는 다른 낱말의 오타는 부정어가 아니다 (2026-12-23 배치)
+        for o, c in [("People can turn off not if cations while reading.", "People can turn off notifications while reading."),
+                     ("I have no ticed the change.", "I have noticed the change."),
+                     ("I think the old rule need to disapeer.", "I think the old rule needs to disappear.")]:
             self.check(o, c)
 
     def test_hyphen_and_nation_name_fixes(self):

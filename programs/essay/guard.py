@@ -96,7 +96,14 @@ def _against(w: str) -> bool:
     맞는 교정이 걸렸다 (저장된 평가 결과 2040편)"""
     lw = w.lower()
     if lw.startswith("dis"):
-        return SequenceMatcher(None, lw[:8], "disagree").ratio() >= 0.75
+        if SequenceMatcher(None, lw[:8], "disagree").ratio() < 0.75:
+            return False
+        # 철자가 disagree보다 dis로 시작하는 다른 흔한 낱말에 더 가까우면 그 낱말의 오타
+        # ("Nobel Prize need to disapeer" -> "disappear"가 부정어 사라짐으로 막혔다, 2026-12-23 배치)
+        if lw in _COMMON:
+            return lw.startswith("disagree")
+        near = get_close_matches(lw, _COMMON_DIS, n=1, cutoff=0.8)
+        return not near or SequenceMatcher(None, lw, near[0]).ratio() <= SequenceMatcher(None, lw, "disagree").ratio()
     return _against_typo(lw)
 
 
@@ -274,6 +281,32 @@ def _neg(words: list[str]) -> int:
     # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
     # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
     return sum(map(_is_neg, words))
+
+
+def _split_neg(ow: list[str], i: int, j: int, near: list[str]) -> int:
+    """ow[i:j] 안에서 띄어 쓴 낱말의 앞 조각인 not/no/non 개수: 뒤 조각과 붙이면 교정문 근처(near)의 부정어 아닌
+    한 낱말이 된다 ("turn off not if cations" -> "notifications", 2026-12-23 배치). 붙인 말과 철자가 거의 같아야 한다.
+    뒤 조각에 3글자 넘는 흔한 낱말이 있으면 띄어 쓴 게 맞는 말이라 세지 않는다 ("not able" "not be able" -> "notable",
+    "not worthy" -> "noteworthy", "no table"은 뜻이 바뀐다. 아이 글 58,000편에서 붙이면 비슷해지는 말 1,150개 대부분)"""
+    targets = [t.lower() for t in near if t[:1].isalpha() and not _is_neg(t)]
+    n = 0
+    for k in range(i, j):
+        if ow[k].lower() not in ("not", "no", "non"):
+            continue
+        for m in (2, 3, 4):
+            parts = ow[k:k + m]
+            if len(parts) < m or not all(x.isalpha() for x in parts):
+                break
+            if any(len(x) >= 3 and x.lower() in _COMMON for x in parts[1:]):
+                break
+            joined = "".join(parts).lower()
+            if len(joined) < 7:  # "not in" -> "notion"
+                continue
+            if any(t[:3] == joined[:3] and len(t) >= 7 and SequenceMatcher(None, joined, t).ratio() >= 0.9
+                   for t in targets):
+                n += 1
+                break
+    return n
 
 
 def _with_out(words: list[str], i: int, j: int) -> int:
@@ -511,6 +544,7 @@ def _numbers(words: list[str], glued: bool = False) -> list[str]:
 
 _COMMON = {w for w in (Path(__file__).with_name("common_words.txt").read_text(encoding="utf-8").split())
            if not w.startswith("#")}
+_COMMON_DIS = [x for x in _COMMON if x.startswith("dis") and not x.startswith("disagree")]
 COMMON_WORDS = _COMMON  # suggest_guard에서도 쓴다 (철자 제안 확인)
 _TEMPLATE = set("([<{")
 # 대문자로 쓰지만 이름이 아닌 말 (지어낸 이름 검사에서 통과): 달, 요일, 호칭, 방위 (korea -> South Korea)
@@ -924,7 +958,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
         d = _neg(cw[j1:j2]) - _neg(ow[i1:i2]) + _stance_against(cw, j1, j2) - _stance_against(ow, i1, i2) + \
-            _with_out(cw, j1, j2) - _with_out(ow, i1, i2)
+            _with_out(cw, j1, j2) - _with_out(ow, i1, i2) + _split_neg(ow, i1, i2, cw[max(0, j1 - 2):j2 + 2])
         if d > 0:  # 늘어난 부정어가 원문의 부정어 오타를 고친 것이면 늘어난 게 아니다 ("mot fair" -> "not fair")
             d -= min(d, sum(map(_neg_typo, ow[i1:i2])))
         if d < 0:  # know를 no로 잘못 쓴 것을 고치면 줄어든 게 아니다 ("i dont no" -> "I don't know", 12-17 배치).
