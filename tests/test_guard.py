@@ -203,6 +203,22 @@ class Revert(unittest.TestCase):
                             "Therefore, heroes are made.", "negation")
         self.assertIn("heroes are born.", out.split("\n")[-1])
 
+    def test_split_or_glued_negation_dropped(self):
+        # 띄어 쓰거나 붙여 쓰거나 잘못 친 부정어도 지우면 걸린다 (2026-12-22)
+        self.check("They will do nothing with out robots.", "They will do nothing with robots.", "negation")
+        self.check("Wihtout money, the club stops.", "With money, the club stops.", "negation")
+        self.check("They feel that the medal is notvaluabl.", "They feel that the medal is valuable.", "negation")
+        self.check("Players in the not competive league will be sad.",
+                   "Players in a competitive league will be sad.", "negation")
+        self.check("Players in a competive league will be sad.",
+                   "Players in a non-competitive league will be sad.", "negation")
+
+    def test_name_still_kept(self):
+        # 하이픈·나라 이름 예외가 다른 이름 바꾸기까지 통과시키지 않는다
+        self.check("We met Minji at the park.", "We met Min-Su at the park.", "name")
+        self.check("We met Tom at the park yesterday.", "We met Tomorrow at the park yesterday.", "name")
+        self.check("She came when French was in danger.", "She came when Germany was in danger.", "name")
+
     def test_swap_with_then(self):
         # than을 then으로 쓴 비교도 맞바꾸면 걸린다
         self.check("So AI pets are better then real pets.", "So real pets are better than AI pets.", "negation")
@@ -529,6 +545,25 @@ class Pass(unittest.TestCase):
                    first + "In conclusion, students should decide lunch menus by majority voting.")
         first = "I disagree with the motion, kids should use smart phone.\nIt is bad.\n"
         self.check(first + "therefor, kids should not use smart phone.", first + "Therefore, kids should not use smartphones.")
+
+    def test_split_or_glued_negation_fixed(self):
+        # 띄어 쓴 without, without 오타, 붙여 쓴 not/non, not -> non- (2026-12-22 배치)
+        for o, c in [("They will do nothing with out robots.", "They will do nothing without robots."),
+                     ("Wihtout money, the club stops.", "Without money, the club stops."),
+                     ("They feel that the medal is notvaluabl.", "They feel that the medal is not valuable."),
+                     ("Players in the not competive league will be sad.", "Players in a non-competitive league will be sad."),
+                     ("I don't think everything the nongovernmental does is right.",
+                      "I don't think everything a non-governmental organization does is right.")]:
+            self.check(o, c)
+
+    def test_hyphen_and_nation_name_fixes(self):
+        # 하이픈·&만 넣은 말, 나라 이름 <-> 나라 말 (2026-12-22 배치)
+        for o, c in [("Second, we can block wifi near the room.", "Second, we can block Wi-Fi near the room."),
+                     ("I think the school will make a QnA page.", "I think the school will make a Q&A page."),
+                     ("In the end, I Think QnA sistem is good.", "In the end, I think a Q&A system is good."),
+                     ("She came when French was in danger.", "She came when France was in danger."),
+                     ("He played in the Spain league for years.", "He played in the Spanish league for years.")]:
+            self.check(o, c)
 
     def test_wrapped_line_fixes_kept(self):
         # 줄을 꺾어 쓴 문장도 뜻이 그대로인 교정은 통과

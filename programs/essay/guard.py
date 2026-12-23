@@ -46,7 +46,7 @@ negation의 좋다/나쁘다 순서는 danger/dangers와 dangerous를 같은 말
 되돌린 내용은 reverted 목록으로 돌려줘서 선생님이 확인할 수 있게 한다.
 """
 import re
-from difflib import SequenceMatcher
+from difflib import SequenceMatcher, get_close_matches
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -196,10 +196,38 @@ _AUX_T = {"do", "does", "did", "dose", "doe", "dos", "should", "shoud", "could",
 _AUX_S = {"could", "would", "should", "does", "did", "is", "was", "were", "are", "has", "have", "had", "ca", "wo"}
 
 
+_COMMON_LONG = None
+# not으로 시작하지만 부정어가 아닌 영어 낱말 (변화형은 앞부분으로 본다: notebooks, notifications)
+_NOT_STEMS = ("notebook", "notion", "notif", "notat", "notch", "noted", "notary", "notori", "nothing", "notic",
+              "notab", "notwithstanding", "notting")
+
+
+def _glued_not(w: str) -> str | None:
+    """not / non을 뒷말에 붙여 쓴 것 ("notvaluabl" -> "valuabl", "nongovernmental" -> "governmental"): 흔한 단어
+    (nothing, notice, nonsense)가 아니고 뒷말이 흔한 단어이거나 그 철자 틀린 것일 때 뒷말.
+    세지 않으면 "notvaluabl" -> "not valuable", "nongovernmental" -> "non-governmental"이 부정어 추가로 막힌다 (2026-12-22)"""
+    global _COMMON_LONG
+    lw = w.lower()
+    rest = lw[3:]
+    if not lw.startswith(("not", "non")) or len(rest) < 4 or not rest.isalpha() or lw in _COMMON or \
+            lw.startswith(_NOT_STEMS):
+        return None
+    if _COMMON_LONG is None:
+        _COMMON_LONG = [x for x in _COMMON if len(x) >= 4]
+    if any(x.startswith(lw[:3]) for x in get_close_matches(lw, _COMMON_LONG, n=3, cutoff=0.85)):
+        return None  # not/non으로 시작하는 흔한 낱말의 철자 틀린 것 ("notiable" = notable)
+    if rest in _COMMON:
+        return rest
+    return rest if get_close_matches(rest, _COMMON_LONG, n=1, cutoff=0.85) else None
+
+
 def _is_neg(w: str) -> bool:
     w = _unglue(w)
     lw = w.lower().replace("’", "'")
-    return lw in NEGATIONS or lw.endswith("n't") or lw in _NEG_GLUED or _against(w) or \
+    # non: "not competive" -> "non-competitive" (2026-12-22 배치). 낱말로 떨어진 non은 부정 접두어로만 쓴다
+    # without 오타 ("Wihtout", 2026-12-22 배치): 흔한 단어가 아니면 양쪽 다 부정어로 센다 ("Wihtout" -> "With"도 걸리게)
+    return lw in NEGATIONS or lw == "non" or lw.endswith("n't") or lw in _NEG_GLUED or _against(w) or \
+        _glued_not(w) is not None or len(lw) >= 6 and lw not in _COMMON and _close(lw, "without") or \
         lw.endswith("'t") and re.sub(r"n?'t$", "", lw) in _AUX_T or \
         lw.endswith("n's") and lw[:-3] in _AUX_S  # "couldn's" (t를 s로 침, 2026-12-16 개발셋)
 
@@ -223,7 +251,12 @@ def _neg_head(words: list[str], k: int) -> str | None:
         return w
     if w == "no" and k + 1 < len(words) and words[k + 1].lower() in ("one", "body", "thing", "where"):
         return "no" + words[k + 1].lower()
-    for x in words[k + 1:]:
+    if _glued_not(w):
+        return _glued_not(w)  # notvaluabl -> valuabl
+    rest = words[k + 1:]
+    if w == "non" and rest[:1] == ["-"]:
+        rest = rest[1:]  # non-competitive -> competitive
+    for x in rest:
         lx = x.lower()
         if not lx[:1].isalnum():
             return None
@@ -237,6 +270,12 @@ def _neg(words: list[str]) -> int:
     # 반대 입장 단어도 부정어처럼 센다 (2026-11-30): 주제를 넘기자 모델이 "I agree" -> "I disagree",
     # "I believe" -> "I disagree"로 아이 입장을 바꿨다. "I don't agree" -> "I disagree"는 1 -> 1이라 통과
     return sum(map(_is_neg, words))
+
+
+def _with_out(words: list[str], i: int, j: int) -> int:
+    """words[i:j] 안에서 with 바로 뒤의 out 개수 = 띄어 쓴 without ("They will do nothing with out AI" -> "without",
+    2026-12-22 배치). with가 수정 밖(같은 구간)에 있어도 센다: "with out AI" -> "with AI"는 out만 지운다"""
+    return sum(words[k].lower() == "out" and k > 0 and words[k - 1].lower() == "with" for k in range(i, j))
 
 
 # 평가하는 말: 원문 문장에 없던 것을 넣으면 내용(입장)을 지어낸 것 (2026-12-02 배치 "... progress is important")
@@ -381,6 +420,11 @@ _TEMPLATE = set("([<{")
 # 대문자로 쓰지만 이름이 아닌 말 (지어낸 이름 검사에서 통과): 달, 요일, 호칭, 방위 (korea -> South Korea)
 _NOT_NAMES = set("""january february march april may june july august september october november december
 monday tuesday wednesday thursday friday saturday sunday mr mrs ms dr jr sr st south north east west""".split())
+# 나라 이름과 그 나라 말·사람 (철자가 닮지 않은 것만. China/Chinese, Korea/Korean은 _same_stem이 잡는다).
+# 이름 규칙에서 서로 바꾸는 것은 이름을 바꾼 게 아니다 (2026-12-22 배치 "when French was in great danger" -> "France")
+_NATION = {frozenset(p.split("/")) for p in """france/french spain/spanish netherlands/dutch switzerland/swiss
+wales/welsh scotland/scottish ireland/irish denmark/danish finland/finnish poland/polish
+philippines/filipino""".split()}
 # 아포스트로피 없이 쓴 축약형 (Im -> I'm)
 _NO_APOS = {"im", "ive", "id", "ill", "youre", "theyre", "hes", "shes", "thats", "whats", "lets", "its"} | NEGATIONS
 
@@ -540,6 +584,15 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
                 continue  # "In conclusion, II disagree" -> "I disagree" (2026-12-10 배치)
             if any(_close(w, x) for x in new) or _close("".join(old), "".join(new)):
                 continue
+            if any(frozenset((bare, x.lower())) in _NATION for x in new):
+                continue  # French -> France
+            # 하이픈·&만 넣음 ("QnA" -> "Q&A", "WiFi" -> "Wi-Fi"): 글자가 그대로 새 말에 있다
+            lw = re.sub(r"[^a-z0-9]", "", bare)
+            if len(lw) >= 3 and any(
+                    re.sub(r"[^a-z0-9]", "", "".join(new[a:b]).lower().replace("&", r)) == lw
+                    for a in range(len(new)) for b in range(a + 3, min(a + 6, len(new)) + 1, 2)
+                    if all(new[t] in "-&" for t in range(a + 1, b, 2)) for r in ("", "n", "and")):
+                continue
             why.append("name")
             break
     # 지어낸 고유명사: 원문 어디에도 없고 흔한 단어도 아닌 대문자 말을 새로 넣음 (2026-12-11 배치 id 10671389:
@@ -555,6 +608,18 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
         if letters(old) != letters(new):
             o_all = {t.lower() for t, _ in o}
             o_text = letters(t for t, _ in o)
+
+            def compound(j):
+                """하이픈·&로 붙여 쓴 말 전체의 글자 (Wi-Fi -> wifi, Q&A -> qa, qna, qanda)"""
+                a = b = j
+                while a >= 2 and cw[a - 1] in "-&" and c[a - 2][1] + len(cw[a - 2]) == c[a - 1][1] == c[a][1] - 1:
+                    a -= 2
+                while b + 2 < len(cw) and cw[b + 1] in "-&" and c[b][1] + len(cw[b]) == c[b + 1][1] == c[b + 2][1] - 1:
+                    b += 2
+                if a == b:
+                    return set()
+                parts = [cw[k] for k in range(a, b + 1)]
+                return {letters(p.replace("&", r) for p in parts) for r in ("", "n", "and")}
             for j in range(j1, j2):
                 x = cw[j]
                 lx = x.lower().replace("’", "'").split("'")[0]
@@ -563,6 +628,11 @@ def _op_reasons(o, c, oq, cq, i1, i2, j1, j2, sent, o_words, c_words, o_sentence
                         any(b in _COMMON or b in o_all or b in _NO_APOS or b in _NOT_NAMES for b in base) or \
                         len(lx) >= 3 and any(len(b) >= 3 and b in o_text for b in base):
                     continue
+                # 하이픈·&만 넣은 말 (2026-12-22 배치 "block wifi" -> "Wi-Fi", "QnA" -> "Q&A")
+                if any(len(w) >= 3 and w in o_text for w in compound(j)):
+                    continue
+                if any(frozenset((lx, w)) in _NATION for w in o_all):
+                    continue  # French -> France
                 # 한두 글자 말과는 비교하지 않는다 (K와 I가 "한 글자 차이"로 비슷하다고 나온다)
                 # 숫자와 붙여 쓴 원문 말은 글자 부분과도 비교한다: 반 이름 "Nay2m" / "nevy3M" -> "Navy 2M" / "Navy 3M"
                 # (2026-12-14 배치 id 10724680, 10722154: 통째로 비교하면 비슷하지 않아 문장째 되돌렸다)
@@ -757,7 +827,8 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     for _, i1, i2, j1, j2 in ops:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
-        d = _neg(cw[j1:j2]) - _neg(ow[i1:i2]) + _stance_against(cw, j1, j2) - _stance_against(ow, i1, i2)
+        d = _neg(cw[j1:j2]) - _neg(ow[i1:i2]) + _stance_against(cw, j1, j2) - _stance_against(ow, i1, i2) + \
+            _with_out(cw, j1, j2) - _with_out(ow, i1, i2)
         if d > 0:  # 늘어난 부정어가 원문의 부정어 오타를 고친 것이면 늘어난 게 아니다 ("mot fair" -> "not fair")
             d -= min(d, sum(map(_neg_typo, ow[i1:i2])))
         if d < 0:  # know를 no로 잘못 쓴 것을 고치면 줄어든 게 아니다 ("i dont no" -> "I don't know", 12-17 배치).
