@@ -71,6 +71,22 @@ class Flagged(unittest.TestCase):
                      "Therefore, students should not have homework.")
         self.assertEqual(restated_motion(text, TOPIC)[2], "students should not have homework")
 
+    def test_conclusion_restates_child_motion(self):
+        # 아이가 옮겨 쓴 주제가 숙제 주제와 달라도, 그 말에 반대하고 결론에 그대로 쓰면 건다 (2026-12-23 배치)
+        topic = 'Motion: "heroes are born rather than made"'
+        text = essay('I disagree with the motion, "great heroes are made with hard work."',
+                     'Therefore, great heroes are made with hard work.')
+        self.assertEqual(restated_motion(text, topic)[2], 'great heroes are made with hard work.')
+
+    def test_conclusion_negates_first_claim(self):
+        # 찬성한다면서 결론에 주제의 앞 주장만 뒤집어 씀 (2026-12-23 배치)
+        text = essay('I agree with the motion that heroes are born rather than made.',
+                     'That is why I believe heroes are not born with special powers.')
+        self.assertIsNotNone(restated_motion(text))
+        text = essay('I disagree with the motion that heroes are born rather than made.',
+                     'Therefore, heroes are born with special powers.')
+        self.assertIsNotNone(restated_motion(text))
+
 
 class WrittenMotion(unittest.TestCase):
     def test_child_motion(self):
@@ -136,6 +152,14 @@ class NotFlagged(unittest.TestCase):
         text = essay('I agree with the motion "Zoos do more harm than good." Some people say they do more good, '
                      "but I disagree for two reasons.", "I believe that zoos do more harm than good.")
         self.assertIsNone(lexical_conflict(text))
+        self.assertIsNone(restated_motion(text))
+
+    def test_first_claim_keeps_side(self):
+        text = essay('I agree with the motion that heroes are born rather than made.',
+                     'That is why I believe heroes are born with special powers.')
+        self.assertIsNone(restated_motion(text))
+        text = essay('I disagree with the motion that heroes are born rather than made.',
+                     "Therefore, heroes aren't born with special powers.")
         self.assertIsNone(restated_motion(text))
 
     def test_no_motion(self):

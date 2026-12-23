@@ -272,25 +272,26 @@ def build_retry_messages(sentences: list[str]) -> list[dict]:
 # 모든 글을 생각 모드로 판정하면 편당 40초(많은 날 4시간)라서, 글자 규칙에 걸린 글만 이 프롬프트로 다시 본다.
 # 2026-12-21 사용자 결정: agree/disagree를 거꾸로 쓴 글도 알려 준다. 예전 질문은 "입장이 정말 다른가"만 물어서, 모델이
 # "disagree는 잘못 쓴 말이고 속뜻은 같다"고 알아채고도 same으로 답해 안내가 안 나갔다 (12/19~12/21 배치 #45, #78, #134).
+# 2026-12-23: wrong_word와 different를 mismatch 하나로 합쳤다 (사용자 결정). 둘 다에 해당하는 글(이유가 편을 바꾸고 결론도
+# 거꾸로)에서 모델이 둘 사이를 오가다 생각 토큰 상한에 걸려 답이 비었다 (12-23 배치 #8, #24). 어느 쪽이든 안내는 나간다.
 SIDE_RULES = """You check one student debate essay. The student says "agree" or "disagree" about a motion (or says that
 something does more harm or more good), gives reasons, and ends with a conclusion.
 A simple word check found that the two sentences below may not fit together.
 Step 1. Read the reasons. Which position do they support?
 Step 2. Check the opening sentence, the conclusion, and the final claim ("Therefore, ..."). Does each one say that same position?
 Verdict:
-  "same"       - everything fits. Different words can still mean the same side: "I agree that AI will help people" and
-                 "I disagree that AI will attack people". Also "same" if one sentence is about someone else's opinion
-                 ("they disagree", "Some people say ...").
-  "wrong_word" - the reasons support one position, but the opening sentence, the conclusion, or the final claim says the
-                 opposite, because the student mixed up "agree" and "disagree" or copied the wrong claim
-                 (e.g., "I disagree with the motion that dogs are better than cats because dogs are friendly").
-  "different"  - the reasons themselves change sides: they support one position first and the opposite position later.
-  "unclear"    - you cannot tell.
+  "same"     - everything fits. Different words can still mean the same side: "I agree that AI will help people" and
+               "I disagree that AI will attack people". Also "same" if one sentence is about someone else's opinion
+               ("they disagree", "Some people say ...").
+  "mismatch" - something does not fit: the opening sentence, the conclusion, or the final claim says the opposite of the
+               reasons (the student mixed up "agree" and "disagree" or copied the wrong claim, e.g., "I disagree with the
+               motion that dogs are better than cats because dogs are friendly"), or the reasons themselves change sides.
+  "unclear"  - you cannot tell.
 Decide once and answer. Do not go over the same question again."""
 
 
 class SideOutput(BaseModel):
-    verdict: Literal["same", "wrong_word", "different", "unclear"]
+    verdict: Literal["same", "mismatch", "unclear"]
     reason: str = Field(description="one short sentence")
 
 

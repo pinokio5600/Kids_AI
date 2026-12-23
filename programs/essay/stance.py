@@ -12,7 +12,9 @@
 결론에 모의 주제 문장을 자기 말로 옮겨 쓴 글. 2주 배치 1064편 중 4편, 생각 모드 판정 4편 모두 맞음
 ("I disagree that opinion"처럼 남의 의견에 반대한 글은 2단계가 "같다"로 거른다).
 2026-12-21: 찬성한다고 해 놓고 결론에 주제를 뒤집어 쓴 글, 결론이 therefore 없이 글의 마지막 문장인 글도 건다.
-1·2단계 모두 아이 원문이 아니라 첨삭본을 본다. 2단계는 agree/disagree를 거꾸로 쓴 글(wrong_word)도 가려내 알려 준다 (사용자 결정).
+1·2단계 모두 아이 원문이 아니라 첨삭본을 본다. 2단계는 agree/disagree를 거꾸로 쓴 글도 가려내 알려 준다 (사용자 결정).
+2026-12-23: 아이가 옮겨 쓴 주제와 숙제 주제가 다르면 둘 다로 보고, 결론이 주제의 앞 주장만 뒤집어 쓴 글("heroes are not born ...")도 건다.
+  2단계 판정은 same / mismatch / unclear 셋 (wrong_word와 different를 합침, 사용자 결정).
 걸리지 않는 글(입장을 agree/disagree, harm/good으로 안 쓴 글, 이유만 반대쪽인 글)은 보지 않는다.
 """
 import re
@@ -168,6 +170,30 @@ def _opposite_claim(motion: str, s: str) -> bool:
     return (neg_m == 0) != (neg_s == 0)
 
 
+_NEG_FORM = re.compile(r"\b(\w+?)n['’;]t\b", re.I)
+_NEG_ONLY = {"not", "never", "no"}
+
+
+def _head(mw: list[str]) -> list[str]:
+    """비교하는 주제의 앞 주장 ("heroes are born rather than made" -> heroes are born). 없으면 []"""
+    k = next((i for i, w in enumerate(mw) if w in ("rather", "than")), len(mw))
+    return mw[:k] if 3 <= k < len(mw) else []
+
+
+def _head_claim(motion: str, s: str) -> int:
+    """문장에 주제의 앞 주장이 그대로 이어져 있으면 1(부정어 없이) / -1(부정어를 넣어 뒤집음), 없으면 0.
+    결론이 주제를 다 옮기지 않고 앞 주장만 뒤집은 글 (2026-12-23 배치 "I agree ... heroes are born rather than made"
+    ... "heroes are not born with special powers": 주제 낱말이 절반뿐이라 _opposite_claim에 안 걸렸다)"""
+    head = _head(_words(motion))
+    if not head or _NEGW.search(motion):
+        return 0
+    plain = _NEG_FORM.sub(r"\1", s.lower()).replace("cannot", "can")
+    sw = [w for w in _words(plain) if w not in _NEG_ONLY]
+    if not any(sw[i:i + len(head)] == head for i in range(len(sw) - len(head) + 1)):
+        return 0
+    return -1 if _NEGW.search(s) else 1
+
+
 def restated_motion(text: str, topic: str | None = None) -> tuple[str, str, str] | None:
     """밝힌 입장과 결론의 주장이 어긋나면 (첫 입장 문장, 결론 문장, 모의 주제):
       - 반대한다면서 결론에 모의 주제를 그대로 씀 (2026-12-09)
@@ -181,16 +207,20 @@ def restated_motion(text: str, topic: str | None = None) -> tuple[str, str, str]
     side, first = sides[0]
     motion = _motion_of(text, first, topic)
     t = _TOPIC_MOTION.search(topic or "")
+    motions = [motion]
     if motion and t and _coverage(_words(t.group(1)), _words(motion)) < 0.6:
-        motion = t.group(1)
-    if not motion or len(_words(motion)) < 3:
-        return None
+        # 아이가 옮겨 쓴 주제가 숙제 주제와 다르면 둘 다 본다 (숙제 주제 먼저). 2026-12-23 배치: 아이가 옮겨 쓴
+        # "great heroes are made with hard work"에 반대하고 결론에 그 말을 그대로 썼는데, 숙제 주제로만 봐서 놓쳤다
+        motions = [t.group(1), motion]
+    motions = [m for m in motions if m and len(_words(m)) >= 3]
     sents = [s.strip() for s in _SPLIT.split(text or "") if s.strip()]
     start = next((i for i, s in enumerate(sents) if first in s or s in first), 0)
     rest = [s for s in sents[start + 1:] if not _THANKS.search(s)]
-    for s in rest:
-        if not (s is rest[-1] or _CONC.search(s) or therefore_like([t for t, _ in _tokens(s)])) or _OTHER.search(s):
-            continue
-        if (_same_claim if side == "against" else _opposite_claim)(motion, s):
-            return first, s, motion
+    for motion in motions:
+        for s in rest:
+            if not (s is rest[-1] or _CONC.search(s) or therefore_like([t for t, _ in _tokens(s)])) or _OTHER.search(s):
+                continue
+            if side == "against" and (_same_claim(motion, s) or _head_claim(motion, s) == 1) or \
+                    side == "for" and (_opposite_claim(motion, s) or _head_claim(motion, s) == -1):
+                return first, s, motion
     return None

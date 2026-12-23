@@ -112,10 +112,9 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
 
 _MOTION_IN_TOPIC = re.compile(r'Motion: "(.+?)"')
 SIDE_MESSAGES = {
-    "different": "Check your side: your first opinion sentence and your conclusion do not say the same thing about the motion.",
-    # agree/disagree나 결론 문장을 거꾸로 쓴 글 (2026-12-21 사용자 결정)
+    # agree/disagree나 결론 문장을 거꾸로 쓴 글, 이유가 중간에 편을 바꾸는 글 (2026-12-21, 12-23 하나로 합침: 사용자 결정)
     # 주제를 반대로 옮겨 쓴 글도 있어서 "주제를 다시 읽어 보라"고 한다
-    "wrong_word": "Check your side: read the motion again. One of your sentences says the opposite of your reasons.",
+    "mismatch": "Check your side: read the motion again. Your opinion sentences and your reasons do not all support the same side.",
 }
 SIDE_MAX_TOKENS = 4096  # 보통 1,500~1,800. 같은 생각을 되풀이하면 끊는다 (12/17~12/19 배치에서 하루 한 편씩 180초)
 
@@ -124,7 +123,7 @@ async def side_mismatch(essay: str, topic: str | None, model: str) -> str | None
     """서론과 결론의 입장이 엇갈리면 개선 제안 한 문장 (2026-11-30 사용자 결정: 고치지 않고 알려 준다).
     1단계 글자 규칙(stance.py)에 걸린 글만 2단계로 생각 모드가 뜻을 읽고 판정한다 (2026-12-01 사용자 결정).
     지난 일주일 1374편 중 6편이 걸렸다 (하루 0~2편, 편당 40초 안팎).
-    2026-12-21: essay는 첨삭본. 이유는 한쪽인데 agree/disagree나 결론을 거꾸로 쓴 글(wrong_word)도 알려 준다"""
+    2026-12-21: essay는 첨삭본. 이유는 한쪽인데 agree/disagree나 결론을 거꾸로 쓴 글도 알려 준다 (12-23 판정 mismatch 하나로)"""
     if os.getenv("ESSAY_SIDE_CHECK") != "1":
         return None
     hit = lexical_conflict(essay)
