@@ -67,6 +67,34 @@ class Capitals(unittest.TestCase):
                      "Bring snacks, e.g. chips.", "I waited... and waited.", "Use your iPhone. iPhones are popular."):
             self.check(text, text)
 
+    def test_connective_mid_sentence(self):
+        # 되돌린 문장에 모델이 나누며 올린 대문자만 남음 (2026-12-24 배치)
+        self.check("the students can cheet So I think the goverment need it.",
+                   "the students can cheet so I think the goverment need it.",
+                   "the students can cheet so i think the goverment need it.")
+        # 원문에 대문자로 썼거나, 앞이 문장 끝·대문자 말·다른 줄이면 그대로
+        for o, c in [("we can cheet So I think", "we can cheet So I think"),
+                     ("it is good. so we go", "it is good. So we go"),
+                     ("I like AI so much", "I like AI So much"),
+                     ("we went home\nso we slept", "we went home\nSo we slept")]:
+            self.check(c, c, o)
+
+    def test_lowercase_after_period_newline(self):
+        self.check("They cannot compete with each other.\nbecause they have the same skills.",
+                   "They cannot compete with each other.\nBecause they have the same skills.")
+        # 빈 줄 너머, 약어·번호 목록 뒤, I를 l로 친 말("L think"가 된다)은 그대로
+        for text in ("We did it.\n\nand then", "Bring snacks, chips, etc.\nand water.", "Terms:\n1.\nnovelty",
+                     "I like it.\nl think so.", "It is spicy.\nlt sounds good.", "I like it. l'm happy."):
+            self.check(text, text)
+
+    def test_line_start_period(self):
+        self.check("each person has different skills and talents\n.For example, I can draw.",
+                   "each person has different skills and talents.\nFor example, I can draw.")
+        self.check("it can cheat with AI\n.\nAnd the times have changed.",
+                   "it can cheat with AI.\nAnd the times have changed.")
+        self.check("I waited\n...and waited.", "I waited\n...and waited.")
+        self.check("The rate rose by\n.5 percent.", "The rate rose by\n.5 percent.")
+
     def test_lone_i(self):
         self.check("so i think i'm right.", "so I think I'm right.")
 

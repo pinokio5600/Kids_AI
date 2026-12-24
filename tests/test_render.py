@@ -37,6 +37,18 @@ class Display(unittest.TestCase):
         self.assertEqual(show("I like very dogs.", "I like dogs."), "I like ~~very| dogs.")
         self.assertEqual(show("I like apples , and pears.", "I like apples and pears."), "I like apples~~,| and pears.")
 
+    def test_line_start_period_moved_to_line_end(self):
+        # 줄 맨 앞에 찍은 마침표를 앞 줄 끝으로 옮기면 넣은 것·지운 것으로 보인다 (같은 토큰이라 안 보였다, 2026-12-24)
+        self.assertEqual(show("We have talents\n.For example, I draw.", "We have talents.\nFor example, I draw."),
+                         "We have talents**.|\n~~.|For example, I draw.")
+        self.assertEqual(show("it can cheat with ai\n.\nAnd the times", "it can cheat with AI.\nAnd the times"),
+                         "it can cheat with ~~ai| **AI.|\n~~.|\nAnd the times")
+        # 모델이 빈 줄을 넣어도 원문 줄 모양대로
+        self.assertEqual(show("we can't see well\n.\nTry it.", "we can't see well.\n\nTry it."),
+                         "we can't see well**.|\n~~.|\nTry it.")
+        # 글 끝에 혼자 남은 마침표는 지운 것으로만
+        self.assertEqual(show("Thank you.\n.", "Thank you."), "Thank you.\n~~.|")
+
 
 if __name__ == "__main__":
     unittest.main()

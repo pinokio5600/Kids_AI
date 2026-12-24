@@ -52,6 +52,11 @@ def _note_positions(corrected: str, notes: list[dict]) -> dict[int, list[str]]:
     return pos
 
 
+def _moved_period(a, b, i: int, j: int) -> bool:
+    """원문은 줄을 바꾸고 맨 앞에 찍은 마침표, 첨삭은 앞 말에 붙인 마침표 (같은 토큰 a[i] == b[j])"""
+    return a[i][0] == "." and i > 0 and j > 0 and "\n" in a[i - 1][1] and "\n" not in b[j - 1][1]
+
+
 def render_body(original: str, corrected: str, notes: list[dict] | None = None) -> str:
     a = _tokenize(original.strip())
     b = _tokenize(corrected.strip())
@@ -67,11 +72,29 @@ def render_body(original: str, corrected: str, notes: list[dict] | None = None) 
                 out.append(f' <span style="{STYLE_NOTE}">({_esc(text)})</span>')
 
     ops = []
+    moved_at = set()  # 줄 맨 앞에서 앞 줄 끝으로 옮긴 마침표 (고친 글 토큰 번호)
     for op, i1, i2, j1, j2 in opcodes([_norm(t[0]) for t in a], [_norm(t[0]) for t in b]):
+        # 줄 맨 앞 마침표를 앞 줄 끝으로 옮긴 것("talents\n.For" -> "talents.\nFor", punct._line_start_period)은
+        # 같은 토큰이라 원문 줄 모양대로 찍으면 안 보인다 -> 앞 줄 끝에 넣고 줄 맨 앞 것은 지운 것으로 (2026-12-24).
+        # 앞 말이 그대로이거나 고친 말일 때만 (바로 앞에서 다른 마침표를 지웠으면 "~~.~~<br>."처럼 원래대로 둔다)
+        moved = [] if op != "equal" else \
+            [d for d in range(i2 - i1) if _moved_period(a, b, i1 + d, j1 + d)
+             and (d > 0 or bool(ops) and ops[-1][0] in ("equal", "replace"))]
         # 줄 끝 마침표 + 다음 줄 첫 글자 대문자("dogs\nthey" -> "dogs.\nThey")는 마침표를 따로 떼어
         # 넣은 것으로 본다. 그래야 마침표가 앞 줄 끝에 붙는다
         if op == "replace" and j2 - j1 > 1 and b[j1][0] in ".!?" and i1 > 0 and "\n" in a[i1 - 1][1]:
             ops += [("insert", i1, i1, j1, j1 + 1), ("replace", i1, i2, j1 + 1, j2)]
+        elif moved:
+            i, j = i1, j1
+            for d in moved:
+                moved_at.add(j1 + d)
+                if i < i1 + d:
+                    ops.append(("equal", i, i1 + d, j, j1 + d))
+                ops += [("insert", i1 + d, i1 + d, j1 + d, j1 + d + 1),
+                        ("delete", i1 + d, i1 + d + 1, j1 + d + 1, j1 + d + 1)]
+                i, j = i1 + d + 1, j1 + d + 1
+            if i < i2:
+                ops.append(("equal", i, i2, j, j2))
         else:
             ops.append((op, i1, i2, j1, j2))
     deferred = ""  # 앞 단어에서 미룬 원문 줄바꿈
@@ -118,10 +141,15 @@ def render_body(original: str, corrected: str, notes: list[dict] | None = None) 
                 out.append(f'<span style="{STYLE_INS}">{_esc(tok)}</span>')
                 # 고친 부분이 줄 끝에 걸쳐 있으면, 고친 마지막 단어 뒤에 원문 줄바꿈을 붙인다
                 if k == j2 - 1 and i2 > i1 and "\n" in a[i2 - 1][1] and "\n" not in space:
-                    space = a[i2 - 1][1]
+                    # 바로 뒤에 줄 끝 마침표를 넣으면 줄바꿈은 그 뒤로 미룬다 ("with ~~ai~~ AI.<br>", 2026-12-24)
+                    if insert_next and b[j2][0] in ".!?":
+                        deferred = a[i2 - 1][1]
+                    else:
+                        space = a[i2 - 1][1]
                 # 줄 끝에 새로 넣은 것이면, 앞 단어에서 미룬 원문 줄바꿈을 넣은 것 뒤에 붙인다
                 elif k == j2 - 1 and op == "insert" and deferred:
-                    if "\n" not in space:
+                    # 옮긴 마침표 뒤는 원문 줄 모양대로 (모델이 넣은 빈 줄로 "." 앞뒤가 벌어지지 않게)
+                    if "\n" not in space or k in moved_at:
                         space = deferred
                     deferred = ""
             emit_notes(start + len(tok))

@@ -7,7 +7,9 @@
   - 쉼표 뒤 대문자 접속어: ", But" ", So" ", Then" -> 소문자 (모델이 마침표를 쉼표로 바꾸고 대문자를 남김)
   - 원문 마침표를 쉼표로 바꾼 자리 뒤 대문자: "first one. This" -> "first one, this" (2026-12-23 배치),
     "For example. scientists" -> "For example, Scientists"(재첨삭 대문자)도 소문자로. 이름·약어·I는 그대로
-  - 마침표 뒤 소문자: ". we might" -> ". We might" (약어 e.g. / Mr. / a.m. 뒤는 그대로)
+  - 문장 끝 없이 이어진 자리의 대문자 접속어: "can cheet So I think" -> "so" (원문에 소문자로 쓴 것만, 2026-12-24)
+  - 줄 맨 앞 마침표: "talents\n.For example" -> "talents.\nFor example" (2026-12-24)
+  - 마침표 뒤 소문자: ". we might" -> ". We might", 줄을 바꾼 뒤도 (약어 e.g. / Mr. / a.m. 뒤, I를 l로 친 "l think"는 그대로)
   - 혼자 쓴 소문자 i -> I
   - 줄 끝에 넣은 관사: "people. The\nX-ray" -> "people.\nThe X-ray" (모델이 다음 줄 첫 말 앞에 넣을 것을 앞 줄 끝에 붙임)
   - 문장부호 앞 공백: "X-ray , invented" -> "X-ray, invented"
@@ -104,9 +106,44 @@ def _lower_after_new_comma(original: str, corrected: str) -> str:
     return corrected
 
 
+def _lower_connective_mid_sentence(original: str, corrected: str) -> str:
+    """문장 끝 없이 소문자 낱말 바로 뒤에 대문자로 남은 접속어를 원문대로 소문자로 ("can cheet So I think", 2026-12-24 배치).
+    모델이 문장을 나누며 올린 대문자는 안전장치가 그 문장을 되돌려도 남는다 (마침표는 사라지고 대문자만).
+    원문에 소문자로 쓴 접속어만, 앞 말이 소문자로 시작하고 같은 줄에 공백만 사이에 있을 때만"""
+    o, c = _tokens(original), _tokens(corrected)
+    ow, cw = [t for t, _ in o], [t for t, _ in c]
+    at = []
+    for op, i1, i2, j1, j2 in opcodes([w.lower() for w in ow], [w.lower() for w in cw]):
+        if op != "equal":
+            continue
+        for i, j in zip(range(i1, i2), range(j1, j2)):
+            w, prev = cw[j], cw[j - 1] if j > 0 else ""
+            gap = corrected[c[j - 1][1] + len(prev):c[j][1]] if j > 0 else ""
+            if w in _CONNECTIVES and ow[i] == w.lower() and re.fullmatch(r"[a-z][a-z'-]*|\d+", prev) and \
+                    re.fullmatch(r"[ \t]+", gap):
+                at.append(c[j][1])
+    for p in at:
+        corrected = corrected[:p] + corrected[p].lower() + corrected[p + 1:]
+    return corrected
+
+
+def _line_start_period(corrected: str) -> str:
+    """줄 맨 앞에 찍은 마침표를 앞 줄 끝으로 ("talents\\n.For example" -> "talents.\\nFor example",
+    한 줄에 "."만 있으면 그 줄을 없앤다, 2026-12-24 배치). 앞 줄이 글자·숫자로 끝날 때만 (말줄임표 "..."는 그대로)"""
+    return re.sub(r"(?<=[A-Za-z0-9])[ \t]*\n[ \t]*\.(?![.\d])[ \t]*\n?",
+                  lambda m: "." + ("\n" if m.end() < len(corrected) else ""), corrected)
+
+
+def _l_for_i(word: str) -> bool:
+    """대문자 I를 소문자 l로 친 말 ("l think", "lt is", "l'm"): 첫 글자를 올리면 "L think"가 된다 (2026-12-24 검증).
+    l 뒤에 모음·y·l이 아닌 글자가 오는 영어 낱말은 거의 없다"""
+    return re.match(r"l(?![aeiouyl])", word) is not None
+
+
 def _capitalize_after_period(corrected: str) -> str:
     out, pos = [], 0
-    for m in re.finditer(r"([.!?])([ \t]+)([a-z][A-Za-z']*)", corrected):
+    # 줄을 바꾼 뒤도 본다 ("each other.\nbecause they", 2026-12-24 배치). 빈 줄 너머는 보지 않는다
+    for m in re.finditer(r"([.!?])([ \t]+|[ \t]*\n[ \t]*)([a-z][A-Za-z']*)", corrected):
         before = corrected[:m.start()]
         if before.endswith((".", "!", "?")):  # 말줄임표 "..." 뒤는 문장이 이어지는 경우가 많다
             continue
@@ -115,7 +152,7 @@ def _capitalize_after_period(corrected: str) -> str:
         # e.g. / Mr. / a.m. / U.S. / 번호 목록 "1. novelty: ..." / iPhone / 뒤 말이 e.g.
         if not prev or prev.lower().rstrip(".") in _ABBREV or len(prev) == 1 and prev.isalpha() or "." in prev \
                 or prev.isdigit() or any(ch.isupper() for ch in word[1:]) \
-                or corrected[m.start(3):m.start(3) + 4].lower() in ("e.g.", "i.e."):
+                or corrected[m.start(3):m.start(3) + 4].lower() in ("e.g.", "i.e.") or _l_for_i(word):
             continue
         out += [corrected[pos:m.start(3)], word[0].upper()]
         pos = m.start(3) + 1
@@ -148,6 +185,8 @@ def fix_punct(original: str, corrected: str) -> str:
     corrected = _line_end_word(original, corrected)
     corrected = _lower_connective_after_comma(corrected)
     corrected = _lower_after_new_comma(original, corrected)
+    corrected = _lower_connective_mid_sentence(original, corrected)
+    corrected = _line_start_period(corrected)
     corrected = _capitalize_after_period(corrected)
     corrected = _lone_i(corrected)
     corrected = _space_before_punct(corrected)
