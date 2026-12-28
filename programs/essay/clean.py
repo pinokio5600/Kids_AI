@@ -171,6 +171,22 @@ def is_korean_line(line: str) -> bool:
     return k >= KOREAN_LINE_WORDS and k > len(re.findall(r"[A-Za-z]+", line))
 
 
+ENGLISH_PART_WORDS = 20  # 한글 없이 영어 단어가 이만큼 이어지면 영어로도 쓴 글
+
+
+def is_korean_essay(text: str) -> bool:
+    """영어 대신 한글로 쓴 글 (2026-12-28 사용자 결정: 에세이는 영어로 써야 하므로 최저 점수).
+    글자의 절반 넘게 한글이고, 영어로 쓴 부분이 따로 없을 때만. 영어 글에 한글 번역을 붙인 글은 아니다"""
+    korean, english = len(re.findall(r"[가-힣]", text)), len(re.findall(r"[A-Za-z]", text))
+    longest = max(len(re.findall(r"[A-Za-z]+", part)) for part in re.split(r"[가-힣]+", text))
+    return korean > english and longest < ENGLISH_PART_WORDS
+
+
+def unescape_angles(text: str) -> str:
+    """숙제 사이트가 아이가 친 < >를 &lt; &gt;로 저장한다. 그대로 두면 첨삭이 이것을 고쳐 아이 실수처럼 보인다 (2026-12-28 배치)"""
+    return text.replace("&lt;", "<").replace("&gt;", ">")
+
+
 def hide_korean_lines(text: str) -> tuple[str, dict[int, str]]:
     """(모델에 보낼 글, {원래 줄 번호: 한글 줄})"""
     lines = text.split("\n")

@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
 from core.llm import DEFAULT_MODEL, NUM_CTX, ollama_chat
-from programs.essay.clean import hide_korean_lines, restore_korean_lines, strip_scaffolding
+from programs.essay.clean import (hide_korean_lines, is_korean_essay, restore_korean_lines, strip_scaffolding,
+                                  unescape_angles)
 from programs.essay.guard import SENTENCE_RULES, RevertedEdit, guard
 from programs.essay.mistakes import mistake_types, mistakes_text
 from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, SideOutput, SuggestionOutput,
@@ -15,7 +16,8 @@ from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, Si
 from programs.essay.punct import fix_punct
 from programs.essay.render import render
 from programs.essay.salvage import keep_start_case, retry_problem, salvage_reverted
-from programs.essay.rubric import DEFAULT_GRADE, clamp, grade_for_level, grammar_score, letter_grade, total
+from programs.essay.rubric import (DEFAULT_GRADE, KOREAN_ESSAY_SCORES, clamp, grade_for_level, grammar_score,
+                                   letter_grade, total)
 from programs.essay.stance import lexical_conflict, restated_motion, written_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot,
@@ -151,14 +153,31 @@ async def side_mismatch(essay: str, topic: str | None, model: str) -> str | None
     return SIDE_MESSAGES.get(out.verdict)
 
 
+KOREAN_ESSAY_SUGGESTION = "Please write your essay in English."
+
+
+def korean_essay_response(text: str, us_grade: int, model: str) -> EssayResponse:
+    """한글로 쓴 글: 첨삭하지 않고 최저 점수와 영어로 쓰라는 안내만 준다 (2026-12-28 사용자 결정). 모델을 부르지 않는다"""
+    rubric = {**KOREAN_ESSAY_SCORES, "total": total(KOREAN_ESSAY_SCORES)}
+    grade = letter_grade(rubric["total"])
+    suggestions = [KOREAN_ESSAY_SUGGESTION]
+    return EssayResponse(html=render(text, text, None, rubric, grade, suggestions), corrected=text, essay=text,
+                         scores=EssayScores(**rubric), grade=grade, suggestions=suggestions, reverted_edits=[],
+                         us_grade=us_grade, model=model)
+
+
 async def grade_essay(essay: str, topic: str | None = None, level_name: str | None = None,
                       model: str | None = None, think: bool = False) -> EssayResponse:
     """에세이를 첨삭(틀린 것만 고침)하고 채점해서 아이용 HTML과 함께 반환."""
+    essay = unescape_angles(essay)
+    us_grade = grade_for_level(level_name) or DEFAULT_GRADE
+    model = model or DEFAULT_MODEL
+    # 양식 정리보다 먼저 본다: 한글로만 된 줄은 안내문으로 보고 지워져서 글이 통째로 비기도 한다
+    if is_korean_essay(essay):
+        return korean_essay_response(essay.strip(), us_grade, model)
     text = strip_scaffolding(essay)
     if not text:
         raise HTTPException(status_code=422, detail="과제 양식을 빼고 나니 에세이 내용이 없습니다.")
-    us_grade = grade_for_level(level_name) or DEFAULT_GRADE
-    model = model or DEFAULT_MODEL
     # 한글 문장 줄은 모델에 보내지 않고 첨삭 뒤 제자리에 끼운다 (programs/essay/clean.py hide_korean_lines)
     model_text, hidden = hide_korean_lines(text)
     if not model_text.strip():

@@ -203,6 +203,10 @@ class Revert(unittest.TestCase):
                             "Therefore, heroes are made.", "negation")
         self.assertIn("heroes are born.", out.split("\n")[-1])
 
+    def test_glued_aux_not_dropped(self):
+        self.check("We shouldnot ban robots.", "We should ban robots.", "negation")
+        self.check("People willnot stop.", "People will stop.", "negation")
+
     def test_split_or_glued_negation_dropped(self):
         # 띄어 쓰거나 붙여 쓰거나 잘못 친 부정어도 지우면 걸린다 (2026-12-22)
         self.check("They will do nothing with out robots.", "They will do nothing with robots.", "negation")
@@ -557,6 +561,15 @@ class Pass(unittest.TestCase):
                    first + "In conclusion, students should decide lunch menus by majority voting.")
         first = "I disagree with the motion, kids should use smart phone.\nIt is bad.\n"
         self.check(first + "therefor, kids should not use smart phone.", first + "Therefore, kids should not use smartphones.")
+
+    def test_thought_typo_is_not_without(self):
+        # "thougt"를 without 오타로 세서 막았다 (2026-12-28 배치)
+        for o in ("thougt", "thouht"):
+            self.check(f"I {o} about the club.", "I thought about the club.")
+
+    def test_glued_aux_not_fixed(self):
+        for a in ("should", "could", "would", "will", "must", "have"):
+            self.check(f"They {a}not go there.", f"They {a} not go there.")
 
     def test_split_or_glued_negation_fixed(self):
         # 띄어 쓴 without, without 오타, 붙여 쓴 not/non, not -> non- (2026-12-22 배치)

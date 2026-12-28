@@ -171,6 +171,8 @@ curl -H "X-API-Key: $KEY" -F file=@kid.mp4 -F script_name=hercules http://localh
   첨삭자가 시스템 계정이고 첨삭본이 읽어 둔 그대로일 때만 쓴다 (`store.resave`). 기존 첨삭본은 `data/essay/backups/`에 백업
 - 채점 기준·레벨별 학년: `rubric.py`. Structure·Content는 모델이 미국 학년 기대치(Common Core 요약)로 매기고,
   Grammar는 서버가 100단어당 실수 수로 계산한다 (모든 학년 같은 기준: 7/12/18/25개 미만이면 5/4/3/2점, 그 이상 1점, 2026-12-21)
+- 한글로 쓴 글은 첨삭하지 않고 최저 점수(1/1/1, 3/20, C)와 "Please write your essay in English."만 준다 (2026-12-28 사용자 결정,
+  `clean.py` `is_korean_essay`). 글자의 절반 넘게 한글이고 영어가 20단어 이상 이어진 곳이 없을 때만. 영어 글에 한글 번역을 붙인 글은 그대로 채점한다
 - 예전 첨삭 데이터 변환 (평가셋의 아이 원문을 만들 때 씀): `scripts/build_teacher_dataset.py`
 - 평가셋 실행·결과 요약: `scripts/eval_essay.py` (선생님 첨삭·점수와는 비교하지 않는다, 2026-12-21)
 - 배치 결과 꺼내기 (읽기만): `.venv/bin/python scripts/essay_export.py [--date YYYY-MM-DD]` -> `data/essay/exports/<날짜>.html` (원문 / AI 첨삭 카드에 순번 #1~ 표시, 브라우저로 열기)

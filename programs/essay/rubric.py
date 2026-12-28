@@ -236,6 +236,10 @@ def grammar_score(original: str, corrected: str) -> int:
     return GRAMMAR_FLOOR
 
 
+# 한글로 쓴 글: 모든 항목 기준표의 가장 낮은 점수 1점씩 = 3/20, C (2026-12-28 사용자 결정, programs/essay/clean.py is_korean_essay)
+KOREAN_ESSAY_SCORES = {c.key: 1 for c in RUBRIC}
+
+
 # ---- 총점 -> 등급 (기준표 점수로 일관되게 매긴다)
 # 넉넉한 채점 기준으로 돌려 본 A 비율: 고학년 83%, 저학년 85% (2026-11-23)
 GRADE_CUTOFFS: tuple[tuple[int, str], ...] = (

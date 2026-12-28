@@ -232,13 +232,26 @@ def _glued_not(w: str) -> str | None:
     return rest if get_close_matches(rest, _COMMON_LONG, n=1, cutoff=0.85) else None
 
 
+# 조동사·be동사에 not을 붙여 쓴 것 ("shouldnot" "willnot" "havenot", 2026-12-28 배치). donot류는 _NEG_GLUED에 있다
+_AUX_NOT = re.compile(r"(?:shoul?d|coul?d|woul?d|will|must|might|may|shall|have|has|had|need|do|does|did|is|are|was|were)not")
+
+
+def _without_typo(lw: str) -> bool:
+    """without을 잘못 친 것 ("wihtout"). 다른 흔한 낱말에 더 가까우면 그 낱말의 오타다
+    ("thougt" -> "thought"가 부정어 사라짐으로 막혔다, 2026-12-28 배치)"""
+    if len(lw) < 6 or lw in _COMMON or not _close(lw, "without"):
+        return False
+    near = get_close_matches(lw, _COMMON, n=1, cutoff=0.8)
+    return not near or SequenceMatcher(None, lw, near[0]).ratio() <= SequenceMatcher(None, lw, "without").ratio()
+
+
 def _is_neg(w: str) -> bool:
     w = _unglue(w)
     lw = w.lower().replace("’", "'")
     # non: "not competive" -> "non-competitive" (2026-12-22 배치). 낱말로 떨어진 non은 부정 접두어로만 쓴다
     # without 오타 ("Wihtout", 2026-12-22 배치): 흔한 단어가 아니면 양쪽 다 부정어로 센다 ("Wihtout" -> "With"도 걸리게)
     return lw in NEGATIONS or lw == "non" or lw.endswith("n't") or lw in _NEG_GLUED or _against(w) or \
-        _glued_not(w) is not None or len(lw) >= 6 and lw not in _COMMON and _close(lw, "without") or \
+        _glued_not(w) is not None or _without_typo(lw) or _AUX_NOT.fullmatch(lw) is not None or \
         lw.endswith("'t") and re.sub(r"n?'t$", "", lw) in _AUX_T or \
         lw.endswith("n's") and lw[:-3] in _AUX_S  # "couldn's" (t를 s로 침, 2026-12-16 개발셋)
 

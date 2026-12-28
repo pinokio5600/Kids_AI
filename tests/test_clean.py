@@ -5,7 +5,34 @@
 """
 import unittest
 
-from programs.essay.clean import strip_scaffolding
+from programs.essay.clean import is_korean_essay, strip_scaffolding, unescape_angles
+
+
+class KoreanEssay(unittest.TestCase):
+    """한글로 쓴 글은 최저 점수 (2026-12-28)"""
+    KO = "나는 학교에 로봇이 필요하다고 생각한다. 첫째, AI 로봇은 청소를 빨리 한다. 둘째, 친구들이 좋아한다."
+    EN = ("I think our school needs robots. First, robots clean the rooms fast. Second, my friends like robots, "
+          "so they will be happy at school every day.")
+
+    def test_korean(self):
+        self.assertTrue(is_korean_essay(self.KO))
+        self.assertTrue(is_korean_essay("Hello, my name is Mina in 바다 AT. " + self.KO))
+
+    def test_english_with_korean_is_not(self):
+        for t in (self.EN, "Hello, I am in 바다 AT. " + self.EN, self.EN + "\n" + self.KO, self.KO + " " + self.EN,
+                  self.KO * 3 + " " + self.EN, "", "123"):
+            self.assertFalse(is_korean_essay(t), t[:40])
+
+    def test_response_without_model(self):
+        import asyncio
+        from programs.essay.grade import grade_essay
+        res = asyncio.run(grade_essay("나는 로봇이 좋다. 로봇은 빠르다.", None, None))  # 양식 정리에서 통째로 지워지던 모양
+        self.assertEqual((res.scores.total, res.grade), (3, "C"))
+        self.assertIn("로봇은 빠르다", res.html)
+        self.assertNotIn("line-through", res.html)
+
+    def test_angles(self):
+        self.assertEqual(unescape_angles("&lt;Robots&gt; a &amp; b"), "<Robots> a &amp; b")
 
 
 class EnglishTemplateLabel(unittest.TestCase):
