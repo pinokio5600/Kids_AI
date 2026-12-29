@@ -207,6 +207,9 @@ class Revert(unittest.TestCase):
         self.check("We shouldnot ban robots.", "We should ban robots.", "negation")
         self.check("People willnot stop.", "People will stop.", "negation")
 
+    def test_glued_not_typo_dropped(self):
+        self.check("It is notvaluabl.", "It is valuable.", "negation")
+
     def test_glued_contraction_dropped(self):
         # 뒷말에 붙여 쓴 부정 축약형도 지우면 걸린다 (2026-12-29)
         for o, c in [("Robots doesn'thave feelings.", "Robots have feelings."),
@@ -584,6 +587,9 @@ class Pass(unittest.TestCase):
     def test_glued_aux_not_fixed(self):
         for a in ("should", "could", "would", "will", "must", "have"):
             self.check(f"They {a}not go there.", f"They {a} not go there.")
+
+    def test_not_word_typo_fixed(self):
+        self.check("My phone shows notfications at night.", "My phone shows notifications at night.")
 
     def test_glued_contraction_fixed(self):
         for o, c in [("Robots doesn'thave feelings.", "Robots don't have feelings."),

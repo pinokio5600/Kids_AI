@@ -73,6 +73,25 @@ class Salvage(unittest.TestCase):
         self.assertEqual(salvage("Ai pets are better than real pets.", "AI pets are not better than real pets."),
                          "AI pets are better than real pets.")
 
+    def test_typo_next_to_risky_word_salvaged(self):
+        # 옆 낱말이 위험해도 없는 낱말의 철자 교정은 살린다 (2026-12-29)
+        self.assertEqual(salvage("Robots do mt neede battenies.", "Robots do not need batteries."),
+                         "Robots do mt need batteries.")
+
+    def test_real_word_next_to_risky_word_not_salvaged(self):
+        self.same("They are not heroes.", "They are a hero.")
+        self.same("It have dangers people.", "It has no person.")
+
+    def test_form_change_next_to_risky_word_not_salvaged(self):
+        # 꼴까지 바뀌거나 붙은 말이 사라지는 것은 따로 살리지 않는다
+        self.same("I see there're not robots.", "I see there no robots.")
+        self.same("One lettter not is here.", "One letters is here.")
+
+    def test_not_word_typo_salvaged(self):
+        self.assertEqual(salvage("My phone shows notfications.", "My phone shows notifications."),
+                         "My phone shows notifications.")
+        self.same("The book is notvaluabl.", "The book is valuable.")
+
     def test_agree_disagree_not_salvaged(self):
         self.same("I agree with the motion.", "I disagree with the motion.")
 

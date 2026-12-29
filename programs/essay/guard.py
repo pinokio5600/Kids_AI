@@ -232,6 +232,15 @@ def _glued_not(w: str) -> str | None:
     return rest if get_close_matches(rest, _COMMON_LONG, n=1, cutoff=0.85) else None
 
 
+def not_word_typo(a: str, b: str) -> bool:
+    """a -> b가 not/non으로 시작하는 한 낱말의 철자 고치기인지 ("notfications" -> "notifications"가 not + fications로
+    읽혀 부정어 사라짐으로 막혔다, 2026-12-29 배치). 뒷말이 멀쩡한 낱말이면 붙여 쓴 부정어로 보고 예외로 두지 않는다"""
+    la, lb = a.lower(), b.lower()
+    rest = _glued_not(a)
+    return rest is not None and rest not in _COMMON and lb.isalpha() and lb[:3] == la[:3] and len(lb) >= 7 and \
+        not _is_neg(b) and SequenceMatcher(None, la, lb).ratio() >= 0.9
+
+
 # 조동사·be동사에 not을 붙여 쓴 것 ("shouldnot" "willnot" "havenot", 2026-12-28 배치). donot류는 _NEG_GLUED에 있다
 _AUX_NOT = re.compile(r"(?:shoul?d|coul?d|woul?d|will|must|might|may|shall|have|has|had|need|do|does|did|is|are|was|were)not")
 
@@ -994,7 +1003,8 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         s = sent[min(i1, len(sent) - 1)]
         owner.append(s)
         d = _neg(cw[j1:j2]) - _neg(ow[i1:i2]) + _stance_against(cw, j1, j2) - _stance_against(ow, i1, i2) + \
-            _with_out(cw, j1, j2) - _with_out(ow, i1, i2) + _split_neg(ow, i1, i2, cw[max(0, j1 - 2):j2 + 2])
+            _with_out(cw, j1, j2) - _with_out(ow, i1, i2) + _split_neg(ow, i1, i2, cw[max(0, j1 - 2):j2 + 2]) + \
+            sum(any(not_word_typo(w, x) for x in cw[j1:j2]) for w in ow[i1:i2])
         if d > 0:  # 늘어난 부정어가 원문의 부정어 오타를 고친 것이면 늘어난 게 아니다 ("mot fair" -> "not fair")
             d -= min(d, sum(map(_neg_typo, ow[i1:i2])))
         if d < 0:  # know를 no로 잘못 쓴 것을 고치면 줄어든 게 아니다 ("i dont no" -> "I don't know", 12-17 배치).

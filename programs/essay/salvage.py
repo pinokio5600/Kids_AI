@@ -33,7 +33,7 @@ import re
 
 from programs.essay.align import opcodes
 from programs.essay.guard import (_FUNCTION, _HANGUL, _QUOTES, _SENT_END, _TOKEN, COMMON_WORDS, DEBATE_TERMS,
-                                  SENTENCE_RULES, _close, _is_neg, _pol, _same_stem, guard)
+                                  SENTENCE_RULES, _close, _is_neg, _pol, _same_stem, guard, not_word_typo)
 
 # ---- 1) 재첨삭 결과 검사 ----
 _PERSON = {"we", "us", "you", "he", "she", "they", "them", "him", "her"}
@@ -184,6 +184,8 @@ def _is_word(w: str) -> bool:
 
 
 def _safe(old: list[str], new: list[str], at_end: bool, prev: str | None) -> bool:
+    if len(old) == len(new) == 1 and not_word_typo(old[0], new[0]):
+        return True
     if any(map(_risky, old + new)):
         return False
     if _safe_one(old, new, at_end, prev):
@@ -238,6 +240,29 @@ def _safe_one(old: list[str], new: list[str], at_end: bool, prev: str | None) ->
     if not new and old and all(x in _SENT_END for x in old) and prev in _SENT_END:
         return True
     return False
+
+
+def _pure_typo(a: str, b: str) -> bool:
+    """꼴은 그대로 두고 철자만 고친 것인지 (소문자). 꼴·붙은 말까지 바뀌면 되살리지 않은 옆 낱말과 안 맞는다:
+    "there're" -> "there"(동사가 사라짐), "canbe" -> "can", "lettter is" -> "letters is", "reinfore to" -> "reinforced to" """
+    if a[:-1] == b and a.isalpha() and a[-1] not in "syd":
+        return True  # 끝에 군글자 하나 ("neede" -> "need"). -s, -y, -d는 꼴일 수 있다
+    if not a.isalpha() or not b.isalpha() or a.startswith(b) or b.startswith(a) or a.endswith(b) or b.endswith(a):
+        return False
+    return all(a.endswith(x) == b.endswith(x) for x in ("s", "ed", "ing"))
+
+
+def _typo_pairs(old: list[str], new: list[str]) -> list[bool]:
+    """덩어리째로는 못 살릴 때, 자리마다 짝지어 살릴 짝 (2026-12-29 배치 "do mt neede battenies" -> "do not need batteries":
+    mt -> not 때문에 옆의 철자 교정까지 버려졌다). 없는 낱말(오타)을 비슷한 철자의 흔한 낱말로 고친 것만 살린다.
+    멀쩡한 낱말의 꼴을 바꾼 것은 옆 낱말과 맞물려서 따로 살리면 안 된다 ("not heroes" -> "a hero"에서 hero만 살리면 "not hero").
+    낱말 수가 다르면 짝을 알 수 없어 살리지 않는다"""
+    if len(old) != len(new):
+        return [False] * len(old)
+    return [_is_word(a) and len(a) >= 4 and a.lower() not in COMMON_WORDS and b.lower() in COMMON_WORDS and
+            not _risky(a) and not _risky(b) and _pure_typo(a.lower(), b.lower()) and \
+            _close(a.lower(), b.lower()) and _safe_one([a], [b], False, None)
+            for a, b in zip(old, new)]
 
 
 def _upper_ok(ow: list[str], cw: list[str], i: int, j: int, new_line: bool = False) -> bool:
@@ -317,7 +342,15 @@ def salvage(original: str, attempt: str) -> str:
                     text = " "
             out.append(text)
         else:
-            out.append(span(o, original, i1, i2))
+            for x, ok in enumerate(_typo_pairs(old, new)):
+                i, j = i1 + x, j1 + x
+                piece = span(o, original, i, i + 1)
+                if ok:
+                    w = cw[j]
+                    if w[:1].isupper() and ow[i][:1].islower() and not _upper_ok(ow, cw, i, j, new_line(i, j)):
+                        w = w[:1].lower() + w[1:]
+                    piece = w + piece[len(ow[i]):]
+                out.append(piece)
     fixed = re.sub(r"[ \t]{2,}", " ", "".join(out))
     fixed = re.sub(r"(?<=\w)\s+([,.!?;:])", r"\1", fixed)
     if ",," not in re.sub(r"\s", "", original):
