@@ -923,6 +923,35 @@ def _motion_replaced(c_seq, g, ops, owner, ow, cw, motion) -> bool:
     return False
 
 
+def _sentence_labels(o: list[tuple[str, int]], text: str) -> set[int]:
+    """문장마다 매긴 번호의 토큰 위치 ("1 These days, ... 2 However, some ... 3 I think ...", 2026-12-29 점검).
+    번호는 내용이 아니라서 첨삭에서 떼도 된다. 내용에 든 수("3 dogs")와 헷갈리지 않게 아래를 모두 지킬 때만:
+      - 1이나 2부터 하나씩 커지며 3개 이상 이어진다 ("1These"처럼 첫 번호를 붙여 쓴 글이 있어 2부터도 본다)
+      - 번호 뒤(마침표·괄호는 건너뛴다) 같은 줄에 대문자 낱말이 온다. 줄 맨 앞 번호면 소문자 낱말도 된다
+      - 번호와 번호 사이에 낱말이 3개 이상 있다"""
+    cand = []
+    for k, (t, pos) in enumerate(o):
+        if not re.fullmatch(r"\d{1,2}", t):
+            continue
+        n = k + 2 if k + 1 < len(o) and o[k + 1][0] in (".", ")") else k + 1
+        if n >= len(o) or not o[n][0][:1].isalpha() or "\n" in text[pos:o[n][1]]:
+            continue
+        line_start = not text[text.rfind("\n", 0, pos) + 1:pos].strip(" \t(")
+        if line_start or o[n][0][:1].isupper():
+            cand.append((k, int(t)))
+    best: list[int] = []
+    for a, (k, v) in enumerate(cand):
+        if v > 2:
+            continue
+        run = [k]
+        for k2, v2 in cand[a + 1:]:
+            if v2 == v + 1 and sum(t[:1].isalpha() for t, _ in o[run[-1] + 1:k2]) >= 3:
+                run.append(k2)
+                v = v2
+        best = max(best, run, key=len)
+    return set(best) if len(best) >= 3 else set()
+
+
 def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     """(안전한 첨삭 글, 되돌린 문장 목록)"""
     o, c = _tokens(original), _tokens(corrected)
@@ -1034,6 +1063,12 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
     # 옆 문장으로 옮겨 간 수는 통과 (옆 문장 첨삭에 원문보다 늘어난 수)
     # 통과: 같은 숫자를 다시 끊어 씀 ("105,846,000"), two -> both,
     # 수 낱말을 철자 비슷한 말로 잘못 쓴 것 고치기 ("failed to five" -> "give", "Animal Farm two" -> "too")
+    # 아이가 문장마다 매긴 번호를 뗀 것도 통과 (_sentence_labels). 첨삭에 그대로 남은 번호는 세던 대로 센다
+    labels_off: dict[int, Counter] = {}
+    labels = _sentence_labels(o, original)
+    for _, i1, i2, _, _ in ops:
+        for k in labels.intersection(range(i1, i2)):
+            labels_off.setdefault(sent[k], Counter())[str(int(ow[k]))] += 1
     for s in set(owner):
         o_s, c_s = o_sent.get(s, []), c_seq.get(s, [])
         if sum(w[:1].isalnum() for w in o_s) <= 1:
@@ -1042,7 +1077,7 @@ def guard(original: str, corrected: str) -> tuple[str, list[RevertedEdit]]:
         o_s = [w for w in o_s if not (_num_word(w.lower()) and
                                       any(_close(w.lower(), x) and not _num_word(x) for x in grown))]
         c_nums = _numbers(c_s, glued=True)
-        lost = Counter(_numbers(o_s)) - Counter(c_nums)
+        lost = Counter(_numbers(o_s)) - Counter(c_nums) - labels_off.get(s, Counter())
         if lost:
             near_c = Counter(_numbers(c_seq.get(s - 1, []) + c_seq.get(s + 1, []), glued=True))
             near_o = Counter(_numbers(o_sent.get(s - 1, []) + o_sent.get(s + 1, [])))

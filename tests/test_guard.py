@@ -252,6 +252,26 @@ class Revert(unittest.TestCase):
         self.check("With that, I have given three arguments.", "With that, I have given my arguments.", "number")
         self.check("We went there on May 5.", "We went there on May 6.", "number")
 
+    def test_sentence_labels_dropped(self):
+        # 문장마다 매긴 번호는 떼도 된다 (2026-12-29 점검). 줄마다, 한 줄에 이어서, 괄호 번호 모두
+        for o in ("1These days,AI is common\n2 However,some kids us AI to cheat\n3 I think it is bad\n4 First students cannot learn",
+                  "1 These days,AI is common 2 However,some kids us AI to cheat 3 I think it is bad 4 First students cannot learn",
+                  "1) These days,AI is common\n2) However,some kids us AI to cheat\n3) I think it is bad\n4) First students cannot learn"):
+            c = "These days, AI is common.\nHowever, some kids use AI to cheat.\nI think it is bad.\nFirst, students cannot learn."
+            self.assertEqual(guard(o, c)[1], [], o)
+
+    def test_sentence_labels_keep_content_numbers(self):
+        o = "1 These days, AI is common\n2 However, I have 2 dogs and 7 cats\n3 I think it is bad\n4 First, kids play"
+        # 번호를 떼도 내용의 수를 잃으면 막는다
+        c = "These days, AI is common.\nHowever, I have 2 dogs and cats.\nI think it is bad.\nFirst, kids play."
+        self.assertEqual([e.reason for e in guard(o, c)[1]], ["number"])
+        # 번호는 남기고 내용의 같은 수를 지워도 막는다
+        c = o.replace("have 2 dogs", "have dogs")
+        self.assertEqual([e.reason for e in guard(o, c)[1]], ["number"])
+        # 이어지는 번호가 아니면 지금처럼 막는다
+        self.check("I saw 2 Koreans and 5 Americans there.", "I saw Koreans and Americans there.", "number")
+        self.check("I ate 2 Apples 3 Bananas 4 Oranges today.", "I ate Apples, Bananas and Oranges today.", "number")
+
     def test_swap_with_then(self):
         # than을 then으로 쓴 비교도 맞바꾸면 걸린다
         self.check("So AI pets are better then real pets.", "So real pets are better than AI pets.", "negation")

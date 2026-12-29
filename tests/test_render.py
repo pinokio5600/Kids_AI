@@ -37,6 +37,11 @@ class Display(unittest.TestCase):
         self.assertEqual(show("I like very dogs.", "I like dogs."), "I like ~~very| dogs.")
         self.assertEqual(show("I like apples , and pears.", "I like apples and pears."), "I like apples~~,| and pears.")
 
+    def test_new_word_not_glued_when_model_breaks_line(self):
+        # 모델이 원문에 띄어쓰기가 없던 자리("like.")에서 줄을 바꾸고 낱말을 넣어도 앞말과 띄운다 (2026-12-29 점검)
+        self.assertEqual(show("We play a lot.\nIt is fun.", "We play a lot\ntogether. It is fun."),
+                         "We play a lot **together|.\nIt is fun.")
+
     def test_line_start_period_moved_to_line_end(self):
         # 줄 맨 앞에 찍은 마침표를 앞 줄 끝으로 옮기면 넣은 것·지운 것으로 보인다 (같은 토큰이라 안 보였다, 2026-12-24)
         self.assertEqual(show("We have talents\n.For example, I draw.", "We have talents.\nFor example, I draw."),

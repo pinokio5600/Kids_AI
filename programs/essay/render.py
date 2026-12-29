@@ -136,7 +136,10 @@ def render_body(original: str, corrected: str, notes: list[dict] | None = None) 
                     if k == j2 - 1 and insert_next and "\n" not in space:
                         deferred = orig_space
                     else:
-                        space = orig_space
+                        # 모델이 줄을 바꾼 자리가 원문에는 띄어쓰기도 없던 곳("like.")인데 바로 뒤에 새 낱말을 넣으면
+                        # 앞말에 붙어 보인다 ("I like**pancakes**.", 2026-12-29 점검) -> 한 칸 띄운다
+                        glued = not orig_space and k == j2 - 1 and insert_next and b[j2][0][:1].isalnum()
+                        space = " " if glued else orig_space
             else:
                 out.append(f'<span style="{STYLE_INS}">{_esc(tok)}</span>')
                 # 고친 부분이 줄 끝에 걸쳐 있으면, 고친 마지막 단어 뒤에 원문 줄바꿈을 붙인다
