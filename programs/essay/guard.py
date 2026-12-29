@@ -236,6 +236,27 @@ def _glued_not(w: str) -> str | None:
 _AUX_NOT = re.compile(r"(?:shoul?d|coul?d|woul?d|will|must|might|may|shall|have|has|had|need|do|does|did|is|are|was|were)not")
 
 
+# 부정 축약형을 뒷말에 붙여 쓴 것 (2026-12-29 배치: "doesn'thave" "aren'alive" -> "doesn't have" "aren't alive"가
+# 부정어 추가로 막혔다). 아이 글에는 can/won/don으로 시작하는 다른 말(candy, Wonju, donut)이 많아서 좁게 본다:
+#   - 아포스트로피와 t가 있으면 뒷말을 가리지 않는다 ("don'tlike"). t가 빠졌으면 뒷말이 흔한 낱말일 때만 ("don'have")
+#   - 아포스트로피가 없으면 n't 꼴이 다른 말과 안 헷갈리는 것만, 뒷말이 흔한 낱말일 때만 ("shouldntallow". cant·wont는 뺀다)
+_NT_GLUED = re.compile(rf"({_NT_BASES})'([a-z]+)")
+_NT_GLUED_BARE = re.compile(r"(?:do|does|did|is|are|was|were|have|has|had|could|would|should|must|need)nt([a-z]{3,})")
+
+
+def _glued_nt(w: str) -> str | None:
+    """부정 축약형에 붙은 뒷말 ("doesn'thave" -> "have"), 아니면 None"""
+    lw = re.sub(r"[’`´]", "'", w.lower())
+    m = _NT_GLUED.fullmatch(lw)
+    if m:
+        rest = m[2]
+        if len(rest) > 1 and rest[0] == "t" and (rest[1:] in _COMMON or rest not in _COMMON):
+            return rest[1:]  # "aren'table" -> able. "don'think"은 t가 빠진 think
+        return rest if len(rest) > 1 and rest in _COMMON else None
+    m = _NT_GLUED_BARE.fullmatch(lw)
+    return m[1] if m and lw not in _COMMON and m[1] in _COMMON else None
+
+
 def _without_typo(lw: str) -> bool:
     """without을 잘못 친 것 ("wihtout"). 다른 흔한 낱말에 더 가까우면 그 낱말의 오타다
     ("thougt" -> "thought"가 부정어 사라짐으로 막혔다, 2026-12-28 배치)"""
@@ -251,7 +272,7 @@ def _is_neg(w: str) -> bool:
     # non: "not competive" -> "non-competitive" (2026-12-22 배치). 낱말로 떨어진 non은 부정 접두어로만 쓴다
     # without 오타 ("Wihtout", 2026-12-22 배치): 흔한 단어가 아니면 양쪽 다 부정어로 센다 ("Wihtout" -> "With"도 걸리게)
     return lw in NEGATIONS or lw == "non" or lw.endswith("n't") or lw in _NEG_GLUED or _against(w) or \
-        _glued_not(w) is not None or _without_typo(lw) or _AUX_NOT.fullmatch(lw) is not None or \
+        _glued_not(w) is not None or _glued_nt(w) is not None or _without_typo(lw) or _AUX_NOT.fullmatch(lw) is not None or \
         lw.endswith("'t") and re.sub(r"n?'t$", "", lw) in _AUX_T or \
         lw.endswith("n's") and lw[:-3] in _AUX_S  # "couldn's" (t를 s로 침, 2026-12-16 개발셋)
 
@@ -278,6 +299,8 @@ def _neg_head(words: list[str], k: int) -> str | None:
     if _glued_not(w):
         return _glued_not(w)  # notvaluabl -> valuabl
     rest = words[k + 1:]
+    if _glued_nt(w):
+        rest = [_glued_nt(w)] + rest  # doesn'thave -> have
     if w == "non" and rest[:1] == ["-"]:
         rest = rest[1:]  # non-competitive -> competitive
     for x in rest:

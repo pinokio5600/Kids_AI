@@ -207,6 +207,20 @@ class Revert(unittest.TestCase):
         self.check("We shouldnot ban robots.", "We should ban robots.", "negation")
         self.check("People willnot stop.", "People will stop.", "negation")
 
+    def test_glued_contraction_dropped(self):
+        # 뒷말에 붙여 쓴 부정 축약형도 지우면 걸린다 (2026-12-29)
+        for o, c in [("Robots doesn'thave feelings.", "Robots have feelings."),
+                     ("Toy cats aren'alive.", "Toy cats are alive."),
+                     ("They don’tlike robots.", "They like robots."),
+                     ("They don'have robots.", "They have robots."),
+                     ("We shouldntallow robots.", "We should allow robots.")]:
+            self.check(o, c, "negation")
+
+    def test_glued_contraction_lookalike(self):
+        # 부정어가 아닌 말을 부정어로 바꾸면 그대로 걸린다
+        self.check("Kids canbuy candy.", "Kids can't buy candy.", "negation")
+        self.check("Robots can help kids.", "Robots can'thelp kids.", "negation")
+
     def test_split_or_glued_negation_dropped(self):
         # 띄어 쓰거나 붙여 쓰거나 잘못 친 부정어도 지우면 걸린다 (2026-12-22)
         self.check("They will do nothing with out robots.", "They will do nothing with robots.", "negation")
@@ -570,6 +584,16 @@ class Pass(unittest.TestCase):
     def test_glued_aux_not_fixed(self):
         for a in ("should", "could", "would", "will", "must", "have"):
             self.check(f"They {a}not go there.", f"They {a} not go there.")
+
+    def test_glued_contraction_fixed(self):
+        for o, c in [("Robots doesn'thave feelings.", "Robots don't have feelings."),
+                     ("Toy cats aren'alive, so they are safe.", "Toy cats aren't alive, so they are safe."),
+                     ("They don’tlike robots.", "They don't like robots."),
+                     ("They don'think about it.", "They don't think about it."),
+                     ("Kids aren'table to go.", "Kids aren't able to go."),
+                     ("We shouldntallow robots.", "We shouldn't allow robots."),
+                     ("Kids canbuy candy and donuts.", "Kids can buy candy and donuts.")]:
+            self.check(o, c)
 
     def test_split_or_glued_negation_fixed(self):
         # 띄어 쓴 without, without 오타, 붙여 쓴 not/non, not -> non- (2026-12-22 배치)
