@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from programs.essay.guard import RevertedEdit
-from programs.essay.salvage import keep_start_case, retry_problem, salvage
+from programs.essay.salvage import find_sentence, keep_start_case, retry_problem, salvage, salvage_reverted
 
 
 class RetryProblem(unittest.TestCase):
@@ -184,6 +184,41 @@ class StartCase(unittest.TestCase):
         with mock.patch.object(grade, "ollama_chat", mock.AsyncMock(return_value=reply)):
             out, _, log = asyncio.run(grade.retry_reverted(text, first, rev, "m"))
         self.assertIn("For example, scientists work hard and they love science.", out)
+
+
+class FindSentence(unittest.TestCase):
+    """쉼표를 붙여 쓴 문장도 첨삭본에서 찾는다 (2026-12-30 배치: 못 찾아서 재첨삭·되살리기를 못 받음)"""
+    TEXT = "Cats nap.\nIn conclution,I like dogs because they allways play ,run.\n"
+    SPACED = "Cats nap.\nIn conclution, I like dogs because they allways play, run.\n"
+    REV = [RevertedEdit(original="In conclution,I like dogs because they allways play ,run.",
+                        corrected="In conclusion, I do not like dogs because they always play, run.", reason="negation")]
+
+    def test_comma_spacing(self):
+        for o in ("In fact,I like it.", "In fact , I like it.", "In fact, I\n like it."):
+            for t in ("Yes. In fact, I like it. No.", "Yes. In fact,I like it. No."):
+                self.assertTrue(find_sentence(o, t), (o, t))
+        self.assertIsNone(find_sentence("In fact,I like it.", "In fact I like it."))
+        self.assertIsNone(find_sentence("I like it.", "Ilike it."))
+        self.assertIsNone(find_sentence("  ", "I like it."))
+
+    def _retry(self, answer):
+        from programs.essay import grade
+        reply = json.dumps({"sentences": [answer]})
+        with mock.patch.object(grade, "ollama_chat", mock.AsyncMock(return_value=reply)):
+            return asyncio.run(grade.retry_reverted(self.TEXT, self.SPACED, self.REV, "m"))
+
+    def test_retry_kept(self):
+        out, rev, log = self._retry("In conclusion, I like dogs because they always play, run.")
+        self.assertIn("In conclusion, I like dogs because they always play, run.", out)
+        self.assertEqual((rev, log[0]["kept"]), ([], True))
+
+    def test_retry_reverted_again(self):
+        # 재첨삭도 뜻을 뒤집으면 다시 막히고, 기록도 "버림"이어야 한다. 그 뒤 되살리기가 오타만 고친다
+        out, rev, log = self._retry("In conclusion, I do not like dogs because they always play, run.")
+        self.assertNotIn("not", out)
+        self.assertFalse(log[0]["kept"])
+        fixed, _ = salvage_reverted(out, self.REV, rev, log)
+        self.assertIn("In conclusion, I like dogs because they always play, run.", fixed)
 
 
 if __name__ == "__main__":

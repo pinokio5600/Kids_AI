@@ -363,8 +363,22 @@ def salvage(original: str, attempt: str) -> str:
     return original if rev else fixed
 
 
-def _norm(x: str) -> str:
-    return " ".join(x.split()).lower()
+def norm_sentence(x: str) -> str:
+    """같은 문장인지 견줄 때 쓰는 꼴: 대소문자, 띄어쓰기, 쉼표·쌍점·쌍반점 앞뒤 띄어쓰기를 무시한다"""
+    return " ".join(re.sub(r"\s*([,;:])\s*", r"\1 ", x).split()).lower()
+
+
+def find_sentence(sentence: str, text: str, flags: int = 0) -> re.Match | None:
+    """되돌린 문장(아이 원문)을 첨삭본에서 찾는다. 띄어쓰기는 무시한다: 줄을 꺾어 쓴 문장은 줄 앞 공백이 지워지고,
+    쉼표를 붙여 쓴 문장("In conclusion,I")은 안전장치를 거치며 쉼표 뒤가 띄어져 있다 (2026-12-30 점검: 못 찾아서
+    재첨삭도 되살리기도 못 받고 "allways" 같은 오타가 그대로 나갔다, 하루 1~7문장)"""
+    words = re.sub(r"([,;:])", r" \1 ", sentence).split()
+    if not words:
+        return None
+    rx = re.escape(words[0])
+    for prev, w in zip(words, words[1:]):
+        rx += (r"\s*" if prev in ",;:" or w in ",;:" else r"\s+") + re.escape(w)
+    return re.search(rx, text, flags)
 
 
 # ---- 3) 되돌린 문장 자리에 넣는 문장의 첫 대문자 ----
@@ -406,15 +420,15 @@ def salvage_reverted(corrected: str, first_reverted: list, final_reverted: list,
         reasons = set(e.reason.split(", "))
         # 한글 문장 삭제(korean)는 문장째: 모델이 한글을 지우고 뜻을 옮겨 쓴 문장이라 살릴 교정이 없다
         if reasons & set(SENTENCE_RULES) and "korean" not in reasons:
-            cands.setdefault(_norm(e.original), (e.original.strip(), e.corrected))
+            cands.setdefault(norm_sentence(e.original), (e.original.strip(), e.corrected))
     for x in retried:  # 재첨삭이 있으면 그쪽이 아이 말에 더 가깝다 (엄격한 지시)
-        if not x["kept"] and x.get("retry") and _norm(x["retry"]) != _norm(x["original"]):
-            k = _norm(x["original"])
+        if not x["kept"] and x.get("retry") and norm_sentence(x["retry"]) != norm_sentence(x["original"]):
+            k = norm_sentence(x["original"])
             if k in cands:
                 cands[k] = (cands[k][0], x["retry"])
     log = []
     for o, attempt in cands.values():
-        m = re.search(r"\s+".join(map(re.escape, o.split())), corrected) if o else None
+        m = find_sentence(o, corrected)
         if not m:
             continue  # 재첨삭으로 이미 고쳐졌거나 자리를 못 찾음
         s = keep_start_case(corrected[:m.start()], o, salvage(m.group(), attempt))

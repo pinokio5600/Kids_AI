@@ -15,7 +15,7 @@ from programs.essay.prompt import (MAX_SUGGESTIONS, ModelOutput, RetryOutput, Si
                                    build_suggestion_messages, suggestion_band)
 from programs.essay.punct import fix_punct
 from programs.essay.render import render
-from programs.essay.salvage import keep_start_case, retry_problem, salvage_reverted
+from programs.essay.salvage import find_sentence, keep_start_case, norm_sentence, retry_problem, salvage_reverted
 from programs.essay.rubric import (DEFAULT_GRADE, KOREAN_ESSAY_SCORES, clamp, grade_for_level, grammar_score,
                                    letter_grade, total)
 from programs.essay.stance import lexical_conflict, restated_motion, written_motion
@@ -65,8 +65,8 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
     for e in reverted:
         o = e.original.strip()
         # 되돌린 문장에도 대소문자 교정은 남아 있어서("because" -> "Because") 대소문자를 무시하고 찾는다.
-        # 띄어쓰기도 무시한다: 줄을 꺾어 쓴 문장("are\n an better")은 모델이 줄 앞 공백을 지워 그대로는 못 찾는다
-        m = re.search(r"\s+".join(map(re.escape, o.split())), corrected, re.I) if o else None
+        # 띄어쓰기도 무시한다 (줄을 꺾어 쓴 문장, 쉼표를 붙여 쓴 문장: salvage.py find_sentence)
+        m = find_sentence(o, corrected, re.I)
         # 짝 안 맞는 "["는 과제 양식 조각이라 보내지 않는다 ("[purpose of the holiday ?" -> "What is the purpose ..." 지어냄)
         if set(e.reason.split(", ")) & set(SENTENCE_RULES) and any(ch.isalpha() and ch.isascii() for ch in o) \
                 and o.count("[") == o.count("]") and m and m.group() not in targets:
@@ -104,10 +104,9 @@ async def retry_reverted(text: str, corrected: str, reverted: list[RevertedEdit]
             # 문장만 보고 올린 첫 대문자는 글 속 앞이 문장 끝일 때만 (salvage.py keep_start_case)
             new = new[:k] + keep_start_case(new[:k], og, f) + new[k + len(o):]
     new_corrected, new_reverted = guard(text, new)
-    def norm(x):
-        return " ".join(x.split()).lower()
-    still = {norm(e.original) for e in new_reverted}
-    log = [{"original": o, "retry": a or o, "kept": f != o and norm(o) not in still, **({"rejected": p} if p else {})}
+    still = {norm_sentence(e.original) for e in new_reverted}
+    log = [{"original": o, "retry": a or o, "kept": f != o and norm_sentence(o) not in still,
+            **({"rejected": p} if p else {})}
            for o, a, f, p in zip(targets, attempts, fixed, problems)]
     return new_corrected, new_reverted, log
 
