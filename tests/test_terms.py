@@ -6,7 +6,7 @@
 """
 import unittest
 
-from programs.essay.terms import (fix_heading, fix_class_number, fix_class_spacing, fix_name_slot,
+from programs.essay.terms import (fix_heading, fix_line_number, fix_class_number, fix_class_spacing, fix_name_slot,
                                   keep_un_negation)
 
 
@@ -95,6 +95,31 @@ class ClassNumber(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LineNumber(unittest.TestCase):
+    """모델이 당긴 줄 번호는 아이 번호로 (2026-12-30 배치: 4, 5, 5, 6 ...)"""
+    O = "1. Cats nap a lot.\n2. Dogs runs fast.\n3. Birds can fly.\n4. Fish swims well."
+
+    def test_shifted(self):
+        c = "1. Cats nap a lot.\n2. Dogs run fast.\n2. Birds can fly.\n3. Fish swim well."
+        self.assertEqual(fix_line_number(self.O, c),
+                         "1. Cats nap a lot.\n2. Dogs run fast.\n3. Birds can fly.\n4. Fish swim well.")
+
+    def test_two_digits(self):
+        o = "\n".join(f"{i}) Cats like toy number{'s' * (i % 2)}." for i in range(1, 13))
+        c = o.replace("10)", "9)").replace("11)", "10)").replace("12)", "11)")
+        self.assertEqual(fix_line_number(o, c), o)
+
+    def test_left_alone(self):
+        for o, c in (
+            (self.O, "1. Cats nap a lot.\n2. Dogs run fast and birds can fly.\n3. Fish swim well."),  # 합친 글
+            (self.O, "Cats nap a lot.\nDogs run fast.\nBirds can fly.\nFish swim well."),  # 번호를 뗀 글
+            ("1. Cats nap.\n2. Dogs run.\n2. Birds fly.", "1. Cats nap.\n2. Dogs run.\n3. Birds fly."),  # 아이가 잘못 매김
+            ("1. Cats nap.\n2. Dogs run fast.", "1. Cats nap.\n3. Totally other words here"),  # 다른 줄
+            ("I have 3 cats.\n10 dogs run.", "I have 3 cats.\n12 dogs run."),  # 번호가 아닌 수
+        ):
+            self.assertEqual(fix_line_number(o, c), c)
 
 
 class Heading(unittest.TestCase):

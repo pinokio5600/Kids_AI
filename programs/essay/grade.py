@@ -21,7 +21,7 @@ from programs.essay.rubric import (DEFAULT_GRADE, KOREAN_ESSAY_SCORES, clamp, gr
 from programs.essay.stance import lexical_conflict, restated_motion, written_motion
 from programs.essay.suggest_guard import facts_text, filter_suggestions
 from programs.essay.terms import (fix_class_number, fix_class_spacing, fix_name_slot,
-                                  fix_heading, keep_un_negation)
+                                  fix_heading, fix_line_number, keep_un_negation)
 
 
 class EssayScores(BaseModel):
@@ -216,6 +216,8 @@ async def grade_essay(essay: str, topic: str | None = None, level_name: str | No
     corrected = fix_class_number(text, corrected)
     # 붙여 쓴 반 이름은 띄우지 않는다 ("nevy3M" -> "Navy3M", programs/essay/terms.py)
     corrected = fix_class_spacing(text, corrected)
+    # 문장마다 매긴 줄 번호를 모델이 당기거나 민 것 되돌리기 ("6. Also" -> "5. Also", programs/essay/terms.py)
+    corrected = fix_line_number(text, corrected)
     # 문장부호·대소문자 실수 (따옴표 종류, ", But", ". we", 줄 끝 관사 등)는 마지막에 규칙으로 (programs/essay/punct.py)
     corrected = fix_punct(text, corrected)
     # 모델이 지운 단락 제목([Body], ♡ Introduction, (Rebuttal)) 되살리기: 맨 마지막에 원문 그대로 넣는다 (programs/essay/terms.py)

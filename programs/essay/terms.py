@@ -149,6 +149,30 @@ def fix_class_number(original: str, corrected: str) -> str:
 _NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third")
 
 
+# ---- 줄 번호 되돌리기 (2026-12-30) ----
+# 아이가 문장마다 번호를 매긴 글에서 모델이 문장 하나를 지우고 뒤 번호를 당겼는데, 안전장치가 그 문장만 되살려
+# 번호가 "4, 5, 5, 6, ..."으로 겹쳤다. 번호만 있는 조각("6.")은 안전장치의 수 검사가 보지 않는다.
+_LINE_NUM = re.compile(r"^([ \t]*\(?)(\d{1,2})(?=[ \t]*[.)])(.*)$", re.M)
+
+
+def fix_line_number(original: str, corrected: str) -> str:
+    """줄 맨 앞 번호("6. Also")가 다른 번호로 바뀌었으면 아이 번호로 되돌린다. 아래를 모두 지킬 때만:
+      - 번호 줄 수가 같다 (문장을 합치거나 번호를 떼고 붙인 글은 그대로 둔다)
+      - 아이 번호가 1부터 다시 시작하거나 하나씩 커진다 (아이가 잘못 매긴 번호를 고친 것은 그대로 둔다)
+      - 번호가 바뀐 줄이 원문의 같은 순서 줄과 비슷하다"""
+    o, c = list(_LINE_NUM.finditer(original)), list(_LINE_NUM.finditer(corrected))
+    nums = [int(m[2]) for m in o]
+    if len(o) != len(c) or nums == [int(m[2]) for m in c] or \
+            any(n != 1 and n != prev + 1 for prev, n in zip(nums, nums[1:])):
+        return corrected
+    pairs = [(a, b) for a, b in zip(o, c) if int(a[2]) != int(b[2])]
+    if any(SequenceMatcher(None, a[3].lower(), b[3].lower(), autojunk=False).ratio() < 0.5 for a, b in pairs):
+        return corrected
+    for a, b in reversed(pairs):
+        corrected = corrected[:b.start(2)] + a[2] + corrected[b.end(2):]
+    return corrected
+
+
 # 단락 제목 되살리기 (2026-11-26 사용자 결정: Intro / Body / Conclusion 같은 단락 제목은 지우지 않는다).
 # Gemma가 제목 줄을 자주 지운다: 평가셋 제목 68개 중 Qwen 2개, Gemma(서비스 프롬프트) 36개를 지웠다 (2026-12-16).
 # 원문 줄 머리의 제목([Body], ♡ Introduction, (Rebuttal), Body:)이 첨삭본에 없으면 원문 그대로 되살린다:
